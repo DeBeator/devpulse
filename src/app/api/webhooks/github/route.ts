@@ -1,12 +1,6 @@
 import { verifyWebhookSignature } from '@/lib/github/webhook'
 import { createServiceClient } from '@/lib/supabase/service'
-import { getInstallationOctokit, isGitHubAppConfigured } from '@/lib/github/app'
-import {
-  syncCommits,
-  syncPullRequests,
-  syncIssues,
-  syncReleases,
-} from '@/lib/github/sync'
+import { enqueueJob } from '@/lib/jobs/queue'
 import { NextRequest, NextResponse } from 'next/server'
 
 interface GitHubWebhookBody {
@@ -22,6 +16,14 @@ interface GitHubWebhookBody {
   }
   repositories_removed?: Array<{ id: number; full_name: string }>
 }
+
+const SYNC_EVENTS = new Set([
+  'push',
+  'pull_request',
+  'pull_request_review',
+  'issues',
+  'release',
+])
 
 export async function POST(request: NextRequest) {
   try {
@@ -40,7 +42,6 @@ export async function POST(request: NextRequest) {
     }
 
     if (!verifyWebhookSignature(payload, signature, secret)) {
-      console.warn('Invalid webhook signature')
       return NextResponse.json({ error: 'Invalid signature' }, { status: 401 })
     }
 
@@ -51,7 +52,6 @@ export async function POST(request: NextRequest) {
     const body = JSON.parse(payload) as GitHubWebhookBody
     const supabase = createServiceClient()
 
-    // Handle GitHub App installation lifecycle events
     if (event === 'installation' && body.installation?.id) {
       const installationId = body.installation.id
       if (body.action === 'deleted') {
@@ -81,7 +81,6 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ ok: true })
     }
 
-    // Handle repositories removed from an installation
     if (
       event === 'installation_repositories' &&
       body.installation?.id &&
@@ -104,25 +103,20 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ ok: true })
     }
 
-    if (!body.repository) {
+    if (!body.repository || !event || !SYNC_EVENTS.has(event)) {
       return NextResponse.json({ ok: true })
     }
 
-    if (!isGitHubAppConfigured()) {
-      return NextResponse.json({ ok: true, skipped: 'app_not_configured' })
-    }
-
-    // Find ALL connected users' rows for this repository (multi-user support)
+    // Multi-user support: find ALL connected users' rows for this GitHub repository
     const { data: repositories } = await supabase
       .from('repositories')
-      .select('id, user_id, full_name, installation_id')
+      .select('id, installation_id')
       .eq('github_id', body.repository.id)
 
     if (!repositories || repositories.length === 0) {
       return NextResponse.json({ ok: true })
     }
 
-    // Idempotency check
     if (deliveryId) {
       const { data: existing } = await supabase
         .from('webhook_events')
@@ -144,126 +138,30 @@ export async function POST(request: NextRequest) {
         github_delivery_id: deliveryId,
         processed: false,
       })
-      .select()
+      .select('id')
       .single()
 
-    const installationId =
-      body.installation?.id ?? repositories.find((r) => r.installation_id)?.installation_id
-
-    if (!installationId) {
-      if (webhookEvent) {
-        await supabase
-          .from('webhook_events')
-          .update({ processed: false, error: 'No GitHub App installation_id available' })
-          .eq('id', webhookEvent.id)
-      }
-      return NextResponse.json({ ok: true })
-    }
-
-    const [owner, repo] = body.repository.full_name.split('/')
-    const octokit = await getInstallationOctokit(installationId)
-
-    try {
-      // Fetch once from GitHub, then fan out writes to ALL connected users' repository rows
-      switch (event) {
-        case 'push': {
-          const since = new Date()
-          since.setDate(since.getDate() - 1)
-          const commits = await syncCommits(octokit, owner, repo, since.toISOString(), 2)
-          if (commits.length > 0) {
-            for (const target of repositories) {
-              const { error } = await supabase.from('commits').upsert(
-                commits.map((c) => ({ ...c, repository_id: target.id })),
-                { onConflict: 'repository_id,sha' }
-              )
-              if (error) throw new Error(`Commits upsert failed: ${error.message}`)
-            }
-          }
-          break
-        }
-
-        case 'pull_request':
-        case 'pull_request_review': {
-          const prs = await syncPullRequests(octokit, owner, repo, 2)
-          if (prs.length > 0) {
-            for (const target of repositories) {
-              const { error } = await supabase.from('pull_requests').upsert(
-                prs.map((pr) => ({ ...pr, repository_id: target.id })),
-                { onConflict: 'repository_id,github_id' }
-              )
-              if (error) throw new Error(`PRs upsert failed: ${error.message}`)
-            }
-          }
-          break
-        }
-
-        case 'issues': {
-          const issues = await syncIssues(octokit, owner, repo, undefined, 2)
-          if (issues.length > 0) {
-            for (const target of repositories) {
-              const { error } = await supabase.from('issues').upsert(
-                issues.map((issue) => ({
-                  ...issue,
-                  repository_id: target.id,
-                  labels: issue.labels,
-                })),
-                { onConflict: 'repository_id,github_id' }
-              )
-              if (error) throw new Error(`Issues upsert failed: ${error.message}`)
-            }
-          }
-          break
-        }
-
-        case 'release': {
-          const releases = await syncReleases(octokit, owner, repo, 2)
-          if (releases.length > 0) {
-            for (const target of repositories) {
-              const { error } = await supabase.from('releases').upsert(
-                releases.map((r) => ({ ...r, repository_id: target.id })),
-                { onConflict: 'repository_id,github_id' }
-              )
-              if (error) throw new Error(`Releases upsert failed: ${error.message}`)
-            }
-          }
-          break
-        }
-
-        default:
-          break
-      }
-
-      const syncedAt = new Date().toISOString()
-      for (const target of repositories) {
+    // Enqueue incremental sync jobs for ALL connected users' repositories
+    let queuedCount = 0
+    for (const target of repositories) {
+      if (!target.installation_id && body.installation?.id) {
         await supabase
           .from('repositories')
-          .update({ last_synced_at: syncedAt, sync_status: 'synced', sync_error: null })
+          .update({ installation_id: body.installation.id })
           .eq('id', target.id)
       }
-
-      if (webhookEvent) {
-        await supabase
-          .from('webhook_events')
-          .update({ processed: true, processed_at: syncedAt })
-          .eq('id', webhookEvent.id)
-      }
-    } catch (processError) {
-      console.error('Webhook processing error:', processError)
-      if (webhookEvent) {
-        await supabase
-          .from('webhook_events')
-          .update({
-            processed: false,
-            error:
-              processError instanceof Error
-                ? processError.message
-                : 'Processing failed',
-          })
-          .eq('id', webhookEvent.id)
-      }
+      await enqueueJob(supabase, target.id, 'sync')
+      queuedCount++
     }
 
-    return NextResponse.json({ ok: true, updated_repositories: repositories.length })
+    if (webhookEvent) {
+      await supabase
+        .from('webhook_events')
+        .update({ processed: true, processed_at: new Date().toISOString() })
+        .eq('id', webhookEvent.id)
+    }
+
+    return NextResponse.json({ ok: true, queued_repositories: queuedCount })
   } catch (error) {
     console.error('Webhook handler error:', error)
     return NextResponse.json(

@@ -98,9 +98,11 @@ function shouldSkipPath(filePath: string): boolean {
 async function loadVaultlessScanner(): Promise<
   (content: string, filename?: string) => Array<{ line: number; type: string }>
 > {
+  const pkgRoot = 'vaultless'
+  const pkgScanner = 'vaultless/dist/scanner.js'
   let vaultless: VaultlessExport | undefined
   try {
-    vaultless = (await import('vaultless')) as VaultlessExport
+    vaultless = (await import(/* webpackIgnore: true */ /* @vite-ignore */ pkgRoot)) as VaultlessExport
   } catch {
     // fallback below
   }
@@ -114,7 +116,9 @@ async function loadVaultlessScanner(): Promise<
 
   if (!scanContent) {
     try {
-      const scannerModule = (await import('vaultless/dist/scanner.js')) as VaultlessExport
+      const scannerModule = (await import(
+        /* webpackIgnore: true */ /* @vite-ignore */ pkgScanner
+      )) as VaultlessExport
       scanContent =
         scannerModule.scanContent ??
         scannerModule.default?.scanContent ??

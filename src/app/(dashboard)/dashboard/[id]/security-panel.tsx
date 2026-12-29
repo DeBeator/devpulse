@@ -53,10 +53,13 @@ export default function SecurityPanel({
     cap_reason: string | null
   } | null>(null)
 
+  const [queuedNotice, setQueuedNotice] = useState<string | null>(null)
+
   async function runScan() {
     try {
       setScanning(true)
       setError(null)
+      setQueuedNotice(null)
 
       const res = await fetch(
         `/api/repositories/${repositoryId}/security/scan`,
@@ -69,14 +72,22 @@ export default function SecurityPanel({
         throw new Error(data.error ?? 'Scan failed')
       }
 
-      setLastResult({
-        files_scanned: data.files_scanned,
-        findings_count: data.findings_count,
-        security_score: data.security_score,
-        is_capped: Boolean(data.is_capped),
-        is_partial: Boolean(data.is_partial),
-        cap_reason: data.cap_reason ?? null,
-      })
+      if (data.queued) {
+        setQueuedNotice(
+          data.already_queued
+            ? 'A security scan is already queued or running for this repository.'
+            : 'Security scan queued. Results will appear once the background worker completes.'
+        )
+      } else {
+        setLastResult({
+          files_scanned: data.files_scanned,
+          findings_count: data.findings_count,
+          security_score: data.security_score,
+          is_capped: Boolean(data.is_capped),
+          is_partial: Boolean(data.is_partial),
+          cap_reason: data.cap_reason ?? null,
+        })
+      }
 
       const findingsRes = await fetch(
         `/api/repositories/${repositoryId}/security/findings`
@@ -134,6 +145,12 @@ export default function SecurityPanel({
               Existing open findings were preserved until a complete scan runs.
             </p>
           </div>
+        </div>
+      )}
+
+      {queuedNotice && (
+        <div className="rounded-md bg-primary/5 border border-primary/20 p-3 text-xs text-muted-foreground">
+          {queuedNotice}
         </div>
       )}
 

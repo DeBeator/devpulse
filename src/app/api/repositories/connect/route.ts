@@ -1,10 +1,9 @@
 import { createClient } from '@/lib/supabase/server'
 import {
-  getInstallationOctokit,
   isGitHubAppConfigured,
   listInstallationRepositories,
 } from '@/lib/github/app'
-import { syncRepositoryData } from '@/lib/github/sync-service'
+import { enqueueJob } from '@/lib/jobs/queue'
 import { NextRequest, NextResponse } from 'next/server'
 
 interface ConnectRepositoryBody {
@@ -150,11 +149,12 @@ export async function POST(request: NextRequest) {
       repository = inserted
     }
 
+    // Enqueue initial sync + security scan jobs so connect returns quickly
     try {
-      const octokit = await getInstallationOctokit(installationId)
-      await syncRepositoryData(supabase, octokit, repository)
-    } catch (syncError) {
-      console.error('Initial sync failed after connect:', syncError)
+      await enqueueJob(supabase, repository.id, 'sync')
+      await enqueueJob(supabase, repository.id, 'scan')
+    } catch (queueError) {
+      console.error('Failed to enqueue initial jobs after connect:', queueError)
     }
 
     const { data: updatedRepo } = await supabase

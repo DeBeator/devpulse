@@ -1,7 +1,6 @@
 import { createClient } from '@/lib/supabase/server'
-import { getInstallationOctokit, isGitHubAppConfigured } from '@/lib/github/app'
-import { scanRepository } from '@/lib/security/scanner'
-import { scoreSecurity } from '@/lib/health/scoring'
+import { isGitHubAppConfigured } from '@/lib/github/app'
+import { enqueueJob } from '@/lib/jobs/queue'
 import { NextRequest, NextResponse } from 'next/server'
 
 export async function POST(
@@ -29,7 +28,7 @@ export async function POST(
 
     const { data: repository } = await supabase
       .from('repositories')
-      .select('*')
+      .select('id, installation_id')
       .eq('id', id)
       .eq('user_id', user.id)
       .single()
@@ -49,102 +48,20 @@ export async function POST(
       )
     }
 
-    const { data: scan, error: scanError } = await supabase
-      .from('security_scans')
-      .insert({
-        repository_id: id,
-        status: 'running',
-        started_at: new Date().toISOString(),
-      })
-      .select()
-      .single()
+    const job = await enqueueJob(supabase, repository.id, 'scan')
 
-    if (scanError || !scan) {
-      return NextResponse.json(
-        { error: 'Failed to create scan record' },
-        { status: 500 }
-      )
-    }
-
-    try {
-      const [owner, repo] = repository.full_name.split('/')
-      const octokit = await getInstallationOctokit(repository.installation_id)
-
-      const result = await scanRepository(octokit, owner, repo, 'quick')
-
-      if (!result.is_partial) {
-        const { error: resolveErr } = await supabase
-          .from('security_findings')
-          .update({ status: 'resolved' })
-          .eq('repository_id', id)
-          .eq('status', 'open')
-
-        if (resolveErr) {
-          throw new Error(`Failed to resolve prior findings: ${resolveErr.message}`)
-        }
-      }
-
-      if (result.findings.length > 0) {
-        const { error: insertFindingsErr } = await supabase
-          .from('security_findings')
-          .insert(
-            result.findings.map((finding) => ({
-              scan_id: scan.id,
-              repository_id: id,
-              file_path: finding.file_path,
-              line_number: finding.line_number,
-              secret_type: finding.secret_type,
-              severity: finding.severity,
-              status: 'open',
-            }))
-          )
-        if (insertFindingsErr) {
-          throw new Error(`Failed to save security findings: ${insertFindingsErr.message}`)
-        }
-      }
-
-      const { error: updateScanErr } = await supabase
-        .from('security_scans')
-        .update({
-          status: result.is_partial ? 'partial' : 'completed',
-          completed_at: new Date().toISOString(),
-          files_scanned: result.files_scanned,
-          findings_count: result.findings.length,
-          is_capped: result.is_capped,
-          cap_reason: result.cap_reason,
-        })
-        .eq('id', scan.id)
-
-      if (updateScanErr) {
-        throw new Error(`Failed to update scan record: ${updateScanErr.message}`)
-      }
-
-      const securityScore = scoreSecurity(result.findings).score
-
-      return NextResponse.json({
-        scan_id: scan.id,
-        files_scanned: result.files_scanned,
-        total_candidate_files: result.total_candidate_files,
-        skipped_by_cap: result.skipped_by_cap,
-        skipped_by_size: result.skipped_by_size,
-        is_capped: result.is_capped,
-        is_partial: result.is_partial,
-        cap_reason: result.cap_reason,
-        findings_count: result.findings.length,
-        security_score: securityScore,
-        findings: result.findings,
-      })
-    } catch (scanErr) {
-      await supabase
-        .from('security_scans')
-        .update({ status: 'failed', completed_at: new Date().toISOString() })
-        .eq('id', scan.id)
-      throw scanErr
-    }
-  } catch (error) {
-    console.error('Security scan failed:', error)
     return NextResponse.json(
-      { error: 'Security scan failed' },
+      {
+        queued: true,
+        job_id: job.id,
+        already_queued: job.alreadyQueued,
+      },
+      { status: 202 }
+    )
+  } catch (error) {
+    console.error('Failed to enqueue security scan:', error)
+    return NextResponse.json(
+      { error: 'Failed to enqueue security scan' },
       { status: 500 }
     )
   }

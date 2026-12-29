@@ -1,7 +1,7 @@
 import { timingSafeEqual } from 'crypto'
 import { createServiceClient } from '@/lib/supabase/service'
-import { getInstallationOctokit, isGitHubAppConfigured } from '@/lib/github/app'
-import { syncRepositoryData } from '@/lib/github/sync-service'
+import { isGitHubAppConfigured } from '@/lib/github/app'
+import { enqueueJob, processJobBatch } from '@/lib/jobs/queue'
 import { NextResponse } from 'next/server'
 
 function verifyCronAuth(authHeader: string | null, secret: string | undefined): boolean {
@@ -19,8 +19,7 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: 'CRON_SECRET not configured' }, { status: 500 })
   }
 
-  const authHeader = request.headers.get('authorization')
-  if (!verifyCronAuth(authHeader, secret)) {
+  if (!verifyCronAuth(request.headers.get('authorization'), secret)) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   }
 
@@ -35,44 +34,31 @@ export async function GET(request: Request) {
 
   const { data: repositories, error: repoErr } = await supabase
     .from('repositories')
-    .select('id, full_name, user_id, last_synced_at, installation_id')
+    .select('id, full_name, installation_id')
+    .not('installation_id', 'is', null)
 
   if (repoErr) {
     return NextResponse.json({ error: repoErr.message }, { status: 500 })
   }
 
-  if (!repositories || repositories.length === 0) {
-    return NextResponse.json({ message: 'No repositories to sync' })
-  }
-
-  const results = []
-
-  for (const repo of repositories) {
-    if (!repo.installation_id) {
-      results.push({
-        repo: repo.full_name,
-        status: 'skipped',
-        reason: 'needs_reinstall',
-      })
-      continue
-    }
-
+  let enqueued = 0
+  for (const repo of repositories ?? []) {
     try {
-      const octokit = await getInstallationOctokit(repo.installation_id)
-      const counts = await syncRepositoryData(supabase, octokit, repo, {
-        incremental: true,
-      })
-
-      results.push({ repo: repo.full_name, status: 'synced', commits: counts.commits })
-    } catch (error) {
-      console.error(`Sync failed for ${repo.full_name}:`, error)
-      results.push({
-        repo: repo.full_name,
-        status: 'error',
-        error: error instanceof Error ? error.message : 'Sync failed',
-      })
+      const res = await enqueueJob(supabase, repo.id, 'sync')
+      if (!res.alreadyQueued) enqueued++
+    } catch (err) {
+      console.error(`Failed to enqueue sync for ${repo.full_name}:`, err)
     }
   }
 
-  return NextResponse.json({ synced: results.length, results })
+  const batch = await processJobBatch(supabase, `cron-${Date.now()}`, {
+    maxSteps: 4,
+    maxDurationMs: 20_000,
+  })
+
+  return NextResponse.json({
+    repositories: repositories?.length ?? 0,
+    enqueued,
+    batch,
+  })
 }

@@ -122,9 +122,32 @@ export default async function RepositoryDetailPage({ params }: Props) {
     <div className="space-y-6">
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-2xl font-semibold">{repository.full_name}</h1>
+          <div className="flex items-center gap-2.5 flex-wrap">
+            <h1 className="text-2xl font-semibold">{repository.full_name}</h1>
+            <span className="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium border bg-secondary text-secondary-foreground">
+              {repository.sync_status === 'syncing'
+                ? 'Running'
+                : repository.sync_status === 'queued'
+                  ? 'Queued'
+                  : repository.sync_status === 'error'
+                    ? 'Failed'
+                    : repository.sync_status === 'synced'
+                      ? 'Synced'
+                      : 'Pending'}
+            </span>
+          </div>
           {repository.description && (
             <p className="text-muted-foreground mt-1">{repository.description}</p>
+          )}
+          <p className="text-xs text-muted-foreground mt-1">
+            {repository.last_synced_at
+              ? `Last synced ${new Date(repository.last_synced_at).toLocaleString()}`
+              : 'Not synced yet'}
+          </p>
+          {repository.sync_status === 'error' && repository.sync_error && (
+            <p className="text-xs text-destructive mt-1">
+              Last sync failed: {repository.sync_error}
+            </p>
           )}
         </div>
         <Button asChild variant="outline" size="sm">

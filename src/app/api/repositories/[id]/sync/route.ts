@@ -1,6 +1,6 @@
 import { createClient } from '@/lib/supabase/server'
-import { getInstallationOctokit, isGitHubAppConfigured } from '@/lib/github/app'
-import { syncRepositoryData } from '@/lib/github/sync-service'
+import { isGitHubAppConfigured } from '@/lib/github/app'
+import { enqueueJob } from '@/lib/jobs/queue'
 import { NextRequest, NextResponse } from 'next/server'
 
 export async function POST(
@@ -28,7 +28,7 @@ export async function POST(
 
     const { data: repository, error: repoError } = await supabase
       .from('repositories')
-      .select('id, full_name, last_synced_at, installation_id')
+      .select('id, full_name, installation_id')
       .eq('id', id)
       .eq('user_id', user.id)
       .single()
@@ -48,14 +48,15 @@ export async function POST(
       )
     }
 
-    const octokit = await getInstallationOctokit(repository.installation_id)
-    const synced = await syncRepositoryData(supabase, octokit, repository)
-
-    return NextResponse.json({ success: true, synced })
-  } catch (error) {
-    console.error('Sync failed:', error)
+    const job = await enqueueJob(supabase, repository.id, 'sync')
     return NextResponse.json(
-      { error: error instanceof Error ? error.message : 'Sync failed' },
+      { queued: true, job_id: job.id, already_queued: job.alreadyQueued },
+      { status: 202 }
+    )
+  } catch (error) {
+    console.error('Failed to enqueue sync:', error)
+    return NextResponse.json(
+      { error: error instanceof Error ? error.message : 'Failed to enqueue sync' },
       { status: 500 }
     )
   }
