@@ -1,9 +1,10 @@
 import { createClient } from '@/lib/supabase/server'
 import { buildFixTasks, TASK_SEVERITY_ORDER, type TaskSeverity } from '@/lib/tasks/builder'
+import { guardRepositoryAccess } from '@/lib/github/require-repo-access'
 import { NextRequest, NextResponse } from 'next/server'
 
 export async function GET(
-  _request: NextRequest,
+  request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
@@ -20,7 +21,7 @@ export async function GET(
 
     const { data: repository } = await supabase
       .from('repositories')
-      .select('id')
+      .select('id, github_id, installation_id, access_verified_at, access_revoked')
       .eq('id', id)
       .eq('user_id', user.id)
       .maybeSingle()
@@ -28,6 +29,9 @@ export async function GET(
     if (!repository) {
       return NextResponse.json({ error: 'Repository not found' }, { status: 404 })
     }
+
+    const denied = await guardRepositoryAccess(request, supabase, repository)
+    if (denied) return denied
 
     const { data: tasks, error } = await supabase
       .from('fix_tasks')

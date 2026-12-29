@@ -1,5 +1,6 @@
 import { randomBytes } from 'crypto'
 import { createClient } from '@/lib/supabase/server'
+import { guardRepositoryAccess } from '@/lib/github/require-repo-access'
 import { NextRequest, NextResponse } from 'next/server'
 
 export async function GET(
@@ -65,7 +66,7 @@ export async function POST(
 
     const { data: repo } = await supabase
       .from('repositories')
-      .select('id, full_name')
+      .select('id, github_id, full_name, installation_id, access_verified_at, access_revoked')
       .eq('id', id)
       .eq('user_id', user.id)
       .maybeSingle()
@@ -73,6 +74,10 @@ export async function POST(
     if (!repo) {
       return NextResponse.json({ error: 'Repository not found' }, { status: 404 })
     }
+
+    // Force a live GitHub access re-check before issuing a shareable client report
+    const denied = await guardRepositoryAccess(request, supabase, repo, { force: true })
+    if (denied) return denied
 
     const body = (await request.json().catch(() => ({}))) as {
       expires_in_days?: number

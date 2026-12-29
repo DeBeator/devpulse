@@ -3,6 +3,7 @@ import { createServiceClient } from '@/lib/supabase/service'
 import { getInstallationOctokit, isGitHubAppConfigured } from '@/lib/github/app'
 import { checkHasReadme } from '@/lib/github/sync'
 import { calculateHealthScore } from '@/lib/health/scoring'
+import { guardRepositoryAccess } from '@/lib/github/require-repo-access'
 import { NextRequest, NextResponse } from 'next/server'
 
 export async function POST(
@@ -31,6 +32,9 @@ export async function POST(
     if (repoError || !repository) {
       return NextResponse.json({ error: 'Repository not found' }, { status: 404 })
     }
+
+    const denied = await guardRepositoryAccess(request, supabase, repository)
+    if (denied) return denied
 
     const [
       commitsRes,

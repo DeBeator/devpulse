@@ -23,6 +23,7 @@ export default function RepositoriesPage() {
   const [connectedRepos, setConnectedRepos] = useState<ConnectedRepository[]>([])
   const [installUrl, setInstallUrl] = useState<string | null>(null)
   const [needsInstall, setNeedsInstall] = useState(false)
+  const [reauthRequired, setReauthRequired] = useState(false)
   const [appConfigured, setAppConfigured] = useState(true)
   const [loading, setLoading] = useState(true)
   const [connecting, setConnecting] = useState<number | null>(null)
@@ -38,14 +39,25 @@ export default function RepositoriesPage() {
     try {
       setLoading(true)
       setError(null)
+      setReauthRequired(false)
 
       const [githubRes, connectedRes] = await Promise.all([
         fetch('/api/github/repositories'),
         fetch('/api/repositories'),
       ])
 
+      if (connectedRes.ok) {
+        const connectedData = await connectedRes.json()
+        setConnectedRepos(connectedData.repositories ?? [])
+      }
+
       if (!githubRes.ok) {
         const data = await githubRes.json()
+        if (githubRes.status === 401 && data.reauth_required) {
+          setReauthRequired(true)
+          setInstallUrl(data.install_url ?? null)
+          return
+        }
         throw new Error(data.error ?? 'Failed to fetch repositories')
       }
 
@@ -54,11 +66,6 @@ export default function RepositoriesPage() {
       setInstallUrl(githubData.install_url ?? null)
       setNeedsInstall(Boolean(githubData.needs_install))
       setAppConfigured(githubData.app_configured !== false)
-
-      if (connectedRes.ok) {
-        const connectedData = await connectedRes.json()
-        setConnectedRepos(connectedData.repositories ?? [])
-      }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Something went wrong')
     } finally {
@@ -85,6 +92,10 @@ export default function RepositoriesPage() {
       const data = await res.json()
 
       if (!res.ok) {
+        if (res.status === 401 && data.reauth_required) {
+          setReauthRequired(true)
+          return
+        }
         throw new Error(data.error ?? 'Failed to connect repository')
       }
 
@@ -177,7 +188,23 @@ export default function RepositoriesPage() {
         )}
       </div>
 
-      {(needsInstall || hasLegacyRepos) && (
+      {reauthRequired && (
+        <Card className="border-amber-500/40 bg-amber-500/5">
+          <CardContent className="pt-5 pb-5 flex items-center justify-between gap-4 flex-wrap">
+            <div className="space-y-1">
+              <p className="text-sm font-semibold">GitHub session expired</p>
+              <p className="text-xs text-muted-foreground">
+                Sign in again to verify your repository access with GitHub.
+              </p>
+            </div>
+            <Button asChild size="sm">
+              <a href="/auth/login?next=%2Frepositories">Sign in again</a>
+            </Button>
+          </CardContent>
+        </Card>
+      )}
+
+      {(needsInstall || hasLegacyRepos) && !reauthRequired && (
         <Card className="border-amber-500/40 bg-amber-500/5">
           <CardContent className="pt-5 pb-5 space-y-3">
             <div className="flex items-start gap-3">

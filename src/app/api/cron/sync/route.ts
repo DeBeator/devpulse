@@ -1,6 +1,7 @@
 import { timingSafeEqual } from 'crypto'
 import { createServiceClient } from '@/lib/supabase/service'
-import { isGitHubAppConfigured } from '@/lib/github/app'
+import { getInstallationOctokit, isGitHubAppConfigured } from '@/lib/github/app'
+import { revokeRepoAccess } from '@/lib/github/repo-access'
 import { enqueueJob, processJobBatch } from '@/lib/jobs/queue'
 import { NextResponse } from 'next/server'
 
@@ -34,16 +35,34 @@ export async function GET(request: Request) {
 
   const { data: repositories, error: repoErr } = await supabase
     .from('repositories')
-    .select('id, full_name, installation_id')
+    .select('id, full_name, installation_id, access_revoked')
     .not('installation_id', 'is', null)
+    .eq('access_revoked', false)
 
   if (repoErr) {
     return NextResponse.json({ error: repoErr.message }, { status: 500 })
   }
 
   let enqueued = 0
+  let revoked = 0
   for (const repo of repositories ?? []) {
     try {
+      // Periodically verify the installation still has access to this repo
+      const [owner, name] = repo.full_name.split('/')
+      if (owner && name && repo.installation_id) {
+        try {
+          const octokit = await getInstallationOctokit(repo.installation_id)
+          await octokit.repos.get({ owner, repo: name })
+        } catch (accessErr: unknown) {
+          const status = (accessErr as { status?: number })?.status
+          if (status === 401 || status === 403 || status === 404) {
+            await revokeRepoAccess(supabase, repo.id)
+            revoked++
+            continue
+          }
+        }
+      }
+
       const res = await enqueueJob(supabase, repo.id, 'sync')
       if (!res.alreadyQueued) enqueued++
     } catch (err) {
@@ -59,6 +78,7 @@ export async function GET(request: Request) {
   return NextResponse.json({
     repositories: repositories?.length ?? 0,
     enqueued,
+    revoked,
     batch,
   })
 }

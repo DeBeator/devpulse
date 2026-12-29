@@ -1,6 +1,8 @@
 import type { Metadata } from 'next'
 import { notFound } from 'next/navigation'
 import { createServiceClient } from '@/lib/supabase/service'
+import { getInstallationOctokit, isGitHubAppConfigured } from '@/lib/github/app'
+import { revokeRepoAccess } from '@/lib/github/repo-access'
 import ClientReportView from '@/components/client-report-view'
 import type { ClientReportData } from '@/lib/demo/sample-data'
 
@@ -60,7 +62,7 @@ export default async function PublicClientReportPage({ params }: ReportPageProps
   const [repoRes, scoresRes, tasksRes, findingsRes] = await Promise.all([
     supabase
       .from('repositories')
-      .select('full_name')
+      .select('id, github_id, full_name, installation_id, access_revoked')
       .eq('id', reportLink.repository_id)
       .single(),
     supabase
@@ -83,8 +85,25 @@ export default async function PublicClientReportPage({ params }: ReportPageProps
       .eq('status', 'open'),
   ])
 
-  if (!repoRes.data) {
+  if (!repoRes.data || repoRes.data.access_revoked || !repoRes.data.installation_id) {
     notFound()
+  }
+
+  // Re-verify installation still has access to this repository before rendering report
+  if (isGitHubAppConfigured()) {
+    try {
+      const octokit = await getInstallationOctokit(repoRes.data.installation_id)
+      const [owner, repo] = repoRes.data.full_name.split('/')
+      if (owner && repo) {
+        await octokit.repos.get({ owner, repo })
+      }
+    } catch (err: unknown) {
+      const status = (err as { status?: number })?.status
+      if (status === 401 || status === 403 || status === 404) {
+        await revokeRepoAccess(supabase, repoRes.data.id)
+        notFound()
+      }
+    }
   }
 
   const scores = scoresRes.data ?? []

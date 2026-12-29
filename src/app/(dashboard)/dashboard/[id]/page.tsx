@@ -1,4 +1,6 @@
 import { createClient } from '@/lib/supabase/server'
+import { createServiceClient } from '@/lib/supabase/service'
+import { cookies } from 'next/headers'
 import { notFound } from 'next/navigation'
 import Link from 'next/link'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
@@ -13,6 +15,8 @@ import ClientReportPanel from './client-report-panel'
 import DisconnectRepoButton from './disconnect-repo-button'
 import AnimatedScore from '@/components/animated-score'
 import { TASK_SEVERITY_ORDER, type TaskSeverity } from '@/lib/tasks/builder'
+import { GITHUB_USER_TOKEN_COOKIE } from '@/lib/github/user-installations'
+import { enforceUserRepoAccess } from '@/lib/github/repo-access'
 
 
 
@@ -72,6 +76,59 @@ export default async function RepositoryDetailPage({ params }: Props) {
     .single()
 
   if (!repository) notFound()
+
+  // Re-check user access to this repository before showing its data
+  const [sessionRes, cookieStore] = await Promise.all([
+    supabase.auth.getSession(),
+    cookies(),
+  ])
+  const userToken =
+    sessionRes.data.session?.provider_token ??
+    cookieStore.get(GITHUB_USER_TOKEN_COOKIE)?.value ??
+    null
+
+  const serviceClient = createServiceClient()
+  const accessCheck = await enforceUserRepoAccess(
+    serviceClient,
+    repository,
+    userToken
+  )
+
+  if (!accessCheck.allowed) {
+    if (accessCheck.reason === 'token_expired') {
+      return (
+        <div className="max-w-lg mx-auto py-12 space-y-4">
+          <h1 className="text-xl font-semibold">GitHub session expired</h1>
+          <p className="text-sm text-muted-foreground">
+            Sign in again to confirm your GitHub access to{' '}
+            <span className="font-mono text-foreground">{repository.full_name}</span>.
+          </p>
+          <Button asChild>
+            <a href={`/auth/login?next=${encodeURIComponent(`/dashboard/${id}`)}`}>
+              Sign in again
+            </a>
+          </Button>
+        </div>
+      )
+    }
+
+    if (accessCheck.reason === 'revoked') {
+      return (
+        <div className="max-w-lg mx-auto py-12 space-y-4">
+          <h1 className="text-xl font-semibold">Access revoked</h1>
+          <p className="text-sm text-muted-foreground">
+            Your GitHub account no longer has access to{' '}
+            <span className="font-mono text-foreground">{repository.full_name}</span>.
+            Repository data and any shared client reports have been cut off.
+          </p>
+          <DisconnectRepoButton
+            repositoryId={id}
+            repoFullName={repository.full_name}
+          />
+        </div>
+      )
+    }
+  }
 
   const [healthRes, insightsRes, scansRes, findingsRes, tasksRes, reportsRes] = await Promise.all([
     supabase

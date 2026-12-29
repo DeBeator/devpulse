@@ -1,12 +1,10 @@
 import { createClient } from '@/lib/supabase/server'
 import { createServiceClient } from '@/lib/supabase/service'
-import {
-  isGitHubAppConfigured,
-  listInstallationRepositories,
-} from '@/lib/github/app'
+import { isGitHubAppConfigured } from '@/lib/github/app'
 import {
   getGitHubUserToken,
-  verifyUserCanAccessInstallation,
+  listUserInstallations,
+  listUserInstallationRepositories,
 } from '@/lib/github/user-installations'
 import { enqueueJob } from '@/lib/jobs/queue'
 import { NextRequest, NextResponse } from 'next/server'
@@ -51,7 +49,7 @@ export async function POST(request: NextRequest) {
       )
     }
 
-    // Re-check live with GitHub GET /user/installations using the user's GitHub token
+    // Re-check live with GitHub using the USER token (never the installation token list)
     const {
       data: { session },
     } = await supabase.auth.getSession()
@@ -60,19 +58,33 @@ export async function POST(request: NextRequest) {
     if (!userToken) {
       return NextResponse.json(
         {
-          error:
-            'GitHub session token expired. Please sign in with GitHub again to verify installation access.',
+          error: 'Your GitHub session expired. Sign in again.',
           reauth_required: true,
         },
         { status: 401 }
       )
     }
 
-    const verifiedInstallation = await verifyUserCanAccessInstallation(
-      userToken,
-      installationId
-    )
+    const instList = await listUserInstallations(userToken)
+    if (!instList.ok) {
+      if (instList.expired) {
+        return NextResponse.json(
+          {
+            error: 'Your GitHub session expired. Sign in again.',
+            reauth_required: true,
+          },
+          { status: 401 }
+        )
+      }
+      return NextResponse.json(
+        { error: 'Failed to verify GitHub installation access.' },
+        { status: 502 }
+      )
+    }
 
+    const verifiedInstallation = instList.installations.find(
+      (i) => i.id === installationId
+    )
     if (!verifiedInstallation || verifiedInstallation.suspended) {
       return NextResponse.json(
         { error: 'Your GitHub account does not have access to this installation.' },
@@ -80,19 +92,37 @@ export async function POST(request: NextRequest) {
       )
     }
 
-    // Verify repository is accessible under this installation and read authoritative details from GitHub
-    const accessibleRepos = await listInstallationRepositories(installationId)
-    const ghRepo = accessibleRepos.find((r) => r.id === repositoryId)
-
-    if (!ghRepo) {
+    // Verify THIS user has access to repository_id via GET /user/installations/{id}/repositories
+    const userReposRes = await listUserInstallationRepositories(
+      userToken,
+      installationId
+    )
+    if (!userReposRes.ok) {
+      if (userReposRes.expired) {
+        return NextResponse.json(
+          {
+            error: 'Your GitHub session expired. Sign in again.',
+            reauth_required: true,
+          },
+          { status: 401 }
+        )
+      }
       return NextResponse.json(
-        { error: 'Repository is not accessible via this GitHub App installation.' },
+        { error: 'Your GitHub account does not have access to this installation.' },
         { status: 403 }
       )
     }
 
-    // Perform writes using service role after verifying user identity & GitHub access
+    const ghRepo = userReposRes.repositories.find((r) => r.id === repositoryId)
+    if (!ghRepo) {
+      return NextResponse.json(
+        { error: 'You do not have GitHub access to this repository.' },
+        { status: 403 }
+      )
+    }
+
     const serviceClient = createServiceClient()
+    const nowIso = new Date().toISOString()
 
     await serviceClient.from('github_installations').upsert(
       {
@@ -107,18 +137,20 @@ export async function POST(request: NextRequest) {
 
     const { data: existing } = await serviceClient
       .from('repositories')
-      .select('id, installation_id')
+      .select('id, installation_id, access_revoked')
       .eq('user_id', user.id)
       .eq('github_id', ghRepo.id)
       .maybeSingle()
 
     let repository
     if (existing) {
-      if (!existing.installation_id) {
+      if (!existing.installation_id || existing.access_revoked) {
         const { data: relinked, error: relinkErr } = await serviceClient
           .from('repositories')
           .update({
             installation_id: installationId,
+            access_verified_at: nowIso,
+            access_revoked: false,
             name: ghRepo.name,
             full_name: ghRepo.full_name,
             description: ghRepo.description,
@@ -157,6 +189,8 @@ export async function POST(request: NextRequest) {
           user_id: user.id,
           github_id: ghRepo.id,
           installation_id: installationId,
+          access_verified_at: nowIso,
+          access_revoked: false,
           name: ghRepo.name,
           full_name: ghRepo.full_name,
           description: ghRepo.description,

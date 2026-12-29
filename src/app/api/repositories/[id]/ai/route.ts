@@ -1,6 +1,7 @@
 import { GoogleGenerativeAI } from '@google/generative-ai'
 import { createClient } from '@/lib/supabase/server'
 import { buildSystemPrompt } from '@/lib/ai/context'
+import { guardRepositoryAccess } from '@/lib/github/require-repo-access'
 import { NextRequest, NextResponse } from 'next/server'
 
 const MAX_MESSAGE_LENGTH = 2000
@@ -92,7 +93,7 @@ export async function POST(
 
     const { data: repository } = await supabase
       .from('repositories')
-      .select('id, name, full_name, description, language')
+      .select('id, github_id, installation_id, access_verified_at, access_revoked, name, full_name, description, language')
       .eq('id', id)
       .eq('user_id', user.id)
       .single()
@@ -100,6 +101,9 @@ export async function POST(
     if (!repository) {
       return NextResponse.json({ error: 'Repository not found' }, { status: 404 })
     }
+
+    const denied = await guardRepositoryAccess(request, supabase, repository)
+    if (denied) return denied
 
     const [
       healthRes,

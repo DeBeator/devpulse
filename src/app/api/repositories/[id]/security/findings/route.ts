@@ -1,4 +1,5 @@
 import { createClient } from '@/lib/supabase/server'
+import { guardRepositoryAccess } from '@/lib/github/require-repo-access'
 import { NextRequest, NextResponse } from 'next/server'
 
 const SEVERITY_ORDER: Record<string, number> = {
@@ -23,7 +24,7 @@ export async function GET(
 
     const { data: repository } = await supabase
       .from('repositories')
-      .select('id')
+      .select('id, github_id, installation_id, access_verified_at, access_revoked')
       .eq('id', id)
       .eq('user_id', user.id)
       .single()
@@ -31,6 +32,9 @@ export async function GET(
     if (!repository) {
       return NextResponse.json({ error: 'Repository not found' }, { status: 404 })
     }
+
+    const denied = await guardRepositoryAccess(request, supabase, repository)
+    if (denied) return denied
 
     const [scansRes, findingsRes] = await Promise.all([
       supabase
