@@ -64,7 +64,12 @@ begin
     (user_a, 'a@example.com', '{"full_name": "Alice"}'::jsonb),
     (user_b, 'b@example.com', '{"full_name": "Bob"}'::jsonb);
 
-  -- Create installation, repo, and data owned by User A (as service_role / postgres)
+  -- Create github_accounts, installation, repo, and data owned by User A (as service_role / postgres)
+  insert into public.github_accounts (user_id, github_id, github_login)
+  values
+    (user_a, 10001, 'alice'),
+    (user_b, 10002, 'bob');
+
   insert into public.github_installations (user_id, installation_id, account_login, account_type)
   values (user_a, 99001, 'alice', 'User');
 
@@ -175,6 +180,26 @@ begin
 
   select count(*) into cnt from public.webhook_events where repository_id = repo_a;
   if cnt <> 0 then raise exception 'RLS FAIL: User B read webhook_events'; end if;
+
+  -- Attack: User B tries to forge or spoof a github_accounts row from browser
+  begin
+    insert into public.github_accounts (user_id, github_id, github_login)
+    values (user_b, 99999, 'alice');
+    raise exception 'ATTACK FAIL: User B inserted into github_accounts';
+  exception when insufficient_privilege then end;
+
+  update public.github_accounts set github_login = 'alice', github_id = 10001 where user_id = user_b;
+  get diagnostics cnt = row_count;
+  if cnt <> 0 then raise exception 'ATTACK FAIL: User B updated own github_accounts from browser'; end if;
+
+  -- Attack: User B tries to edit profiles.email from browser (to redirect digests)
+  begin
+    update public.profiles set email = 'victim@example.com' where id = user_b;
+    raise exception 'ATTACK FAIL: User B modified profiles.email from browser';
+  exception when insufficient_privilege then end;
+
+  -- Verify User B CAN still update non-email profile fields like full_name
+  update public.profiles set full_name = 'Bob Updated' where id = user_b;
 
   -- Attack: User B tries to forge a github_installations row with User A's installation_id
   begin

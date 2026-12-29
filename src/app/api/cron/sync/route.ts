@@ -2,8 +2,9 @@ import { timingSafeEqual } from 'crypto'
 import { createServiceClient } from '@/lib/supabase/service'
 import { getInstallationOctokit, isGitHubAppConfigured } from '@/lib/github/app'
 import {
+  isRateLimitOrServerError,
   revokeRepoAccess,
-  verifyCollaboratorPermissionWithInstallation,
+  verifyUserIdCollaboratorPermission,
 } from '@/lib/github/repo-access'
 import { enqueueJob, processJobBatch } from '@/lib/jobs/queue'
 import { NextResponse } from 'next/server'
@@ -47,14 +48,14 @@ export async function GET(request: Request) {
   }
 
   const userIds = Array.from(new Set((repositories ?? []).map((r) => r.user_id)))
-  const loginByUser = new Map<string, string>()
+  const githubIdByUser = new Map<string, number>()
   if (userIds.length > 0) {
     const { data: accounts } = await supabase
       .from('github_accounts')
-      .select('user_id, github_login')
+      .select('user_id, github_id')
       .in('user_id', userIds)
     for (const acc of accounts ?? []) {
-      if (acc.github_login) loginByUser.set(acc.user_id, acc.github_login)
+      if (acc.github_id) githubIdByUser.set(acc.user_id, Number(acc.github_id))
     }
   }
 
@@ -65,15 +66,36 @@ export async function GET(request: Request) {
   for (const repo of repositories ?? []) {
     try {
       const [owner, name] = repo.full_name.split('/')
-      const username = loginByUser.get(repo.user_id)
+      const githubId = githubIdByUser.get(repo.user_id)
 
-      if (owner && name && repo.installation_id && username) {
-        const octokit = await getInstallationOctokit(repo.installation_id)
-        const outcome = await verifyCollaboratorPermissionWithInstallation(
+      if (owner && name && repo.installation_id && githubId) {
+        let octokit
+        try {
+          octokit = await getInstallationOctokit(repo.installation_id)
+        } catch (tokenErr: unknown) {
+          const e = tokenErr as {
+            status?: number
+            message?: string
+            response?: { headers?: Record<string, string | number | undefined> }
+          }
+          if (isRateLimitOrServerError(e?.status, e?.response?.headers, e?.message)) {
+            deferred++
+            continue
+          }
+          if (e?.status === 401 || e?.status === 403 || e?.status === 404) {
+            await revokeRepoAccess(supabase, repo.id)
+            revoked++
+            continue
+          }
+          deferred++
+          continue
+        }
+
+        const outcome = await verifyUserIdCollaboratorPermission(
           octokit,
           owner,
           name,
-          username
+          githubId
         )
 
         if (outcome === 'revoked') {
@@ -83,7 +105,6 @@ export async function GET(request: Request) {
         }
 
         if (outcome === 'retry') {
-          // Rate-limited or GitHub 5xx — never revoke; retry on next cron run
           deferred++
           continue
         }
@@ -97,7 +118,7 @@ export async function GET(request: Request) {
       const res = await enqueueJob(supabase, repo.id, 'sync')
       if (!res.alreadyQueued) enqueued++
     } catch (err) {
-      console.error(`Failed to enqueue sync for ${repo.full_name}:`, err)
+      console.error(`Failed to process cron sync for ${repo.full_name}:`, err)
     }
   }
 

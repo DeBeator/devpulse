@@ -2,6 +2,7 @@ import { describe, it, expect, vi } from 'vitest'
 import {
   enforceUserRepoAccess,
   verifyCollaboratorPermissionWithInstallation,
+  verifyUserIdCollaboratorPermission,
 } from './repo-access'
 
 describe('enforceUserRepoAccess', () => {
@@ -196,5 +197,58 @@ describe('verifyCollaboratorPermissionWithInstallation', () => {
         )
       ).toBe('retry')
     }
+  })
+})
+
+describe('verifyUserIdCollaboratorPermission', () => {
+  it('resolves current username from numeric github_id before checking collaborator permission', async () => {
+    const requestMock = vi.fn().mockResolvedValue({
+      data: { id: 10001, login: 'alice-renamed' },
+    })
+    const permMock = vi.fn().mockResolvedValue({
+      data: { permission: 'write' },
+    })
+
+    const octokit = {
+      request: requestMock,
+      repos: { getCollaboratorPermissionLevel: permMock },
+    }
+
+    const outcome = await verifyUserIdCollaboratorPermission(
+      octokit as never,
+      'org',
+      'client-repo',
+      10001
+    )
+
+    expect(outcome).toBe('granted')
+    expect(requestMock).toHaveBeenCalledWith('GET /user/{account_id}', {
+      account_id: 10001,
+    })
+    expect(permMock).toHaveBeenCalledWith({
+      owner: 'org',
+      repo: 'client-repo',
+      username: 'alice-renamed',
+    })
+  })
+
+  it('returns retry (never revokes) when GET /user/{account_id} is rate-limited', async () => {
+    const octokit = {
+      request: vi.fn().mockRejectedValue({
+        status: 403,
+        message: 'API rate limit exceeded',
+        response: { headers: { 'x-ratelimit-remaining': '0' } },
+      }),
+      repos: { getCollaboratorPermissionLevel: vi.fn() },
+    }
+
+    expect(
+      await verifyUserIdCollaboratorPermission(
+        octokit as never,
+        'org',
+        'client-repo',
+        10001
+      )
+    ).toBe('retry')
   })
 })

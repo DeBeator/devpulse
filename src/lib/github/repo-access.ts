@@ -45,6 +45,72 @@ export function isRateLimitOrServerError(
 }
 
 /**
+ * Resolves the current GitHub username (login) from a numeric GitHub user ID
+ * via GET /user/{account_id} so renamed accounts or stale logins cannot bypass
+ * collaborator permission checks.
+ */
+export async function resolveGitHubLoginById(
+  octokit: Pick<Octokit, 'request'>,
+  githubId: number
+): Promise<{ ok: true; login: string } | { ok: false; retry: boolean }> {
+  if (!Number.isInteger(githubId) || githubId <= 0) {
+    return { ok: false, retry: false }
+  }
+
+  try {
+    const { data } = await octokit.request('GET /user/{account_id}', {
+      account_id: githubId,
+    })
+    const login = (data as { login?: string } | null)?.login
+    if (login && typeof login === 'string') {
+      return { ok: true, login }
+    }
+    return { ok: false, retry: false }
+  } catch (err: unknown) {
+    const e = err as {
+      status?: number
+      message?: string
+      response?: {
+        headers?: Record<string, string | number | undefined>
+        data?: { message?: string }
+      }
+    }
+    const status = e?.status
+    const message = e?.response?.data?.message ?? e?.message ?? ''
+    if (isRateLimitOrServerError(status, e?.response?.headers, message)) {
+      return { ok: false, retry: true }
+    }
+    if (status === 404) {
+      return { ok: false, retry: false }
+    }
+    return { ok: false, retry: true }
+  }
+}
+
+/**
+ * Resolves the connecting user's current GitHub username from their numeric
+ * GitHub ID (source of truth), then verifies collaborator permission on
+ * `owner/repo` using the installation token.
+ */
+export async function verifyUserIdCollaboratorPermission(
+  octokit: Pick<Octokit, 'repos' | 'request'>,
+  owner: string,
+  repo: string,
+  githubId: number
+): Promise<CollaboratorAccessOutcome> {
+  const resolved = await resolveGitHubLoginById(octokit, githubId)
+  if (!resolved.ok) {
+    return resolved.retry ? 'retry' : 'revoked'
+  }
+  return verifyCollaboratorPermissionWithInstallation(
+    octokit,
+    owner,
+    repo,
+    resolved.login
+  )
+}
+
+/**
  * Uses the GitHub App installation token to verify that the connecting user
  * (`username`) still has collaborator permission on `owner/repo` via:
  *   GET /repos/{owner}/{repo}/collaborators/{username}/permission

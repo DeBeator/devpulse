@@ -3,8 +3,9 @@ import { notFound } from 'next/navigation'
 import { createServiceClient } from '@/lib/supabase/service'
 import { getInstallationOctokit, isGitHubAppConfigured } from '@/lib/github/app'
 import {
+  isRateLimitOrServerError,
   revokeRepoAccess,
-  verifyCollaboratorPermissionWithInstallation,
+  verifyUserIdCollaboratorPermission,
 } from '@/lib/github/repo-access'
 import ClientReportView from '@/components/client-report-view'
 import type { ClientReportData } from '@/lib/demo/sample-data'
@@ -92,27 +93,48 @@ export default async function PublicClientReportPage({ params }: ReportPageProps
     notFound()
   }
 
-  // Re-verify connecting user's own collaborator permission with the installation token.
-  // Never revoke on rate limits (429 / 403 rate-limit) or 5xx.
+  // Re-verify connecting user's own collaborator permission by resolving their
+  // current username from their numeric github_id. Catch installation token errors
+  // cleanly and never revoke on rate limits or 5xx.
   if (isGitHubAppConfigured()) {
     const { data: ghAccount } = await supabase
       .from('github_accounts')
-      .select('github_login')
+      .select('github_id')
       .eq('user_id', repoRes.data.user_id)
       .maybeSingle()
 
     const [owner, repo] = repoRes.data.full_name.split('/')
-    if (owner && repo && ghAccount?.github_login) {
-      const octokit = await getInstallationOctokit(repoRes.data.installation_id)
-      const outcome = await verifyCollaboratorPermissionWithInstallation(
-        octokit,
-        owner,
-        repo,
-        ghAccount.github_login
-      )
-      if (outcome === 'revoked') {
-        await revokeRepoAccess(supabase, repoRes.data.id)
-        notFound()
+    const githubId = ghAccount?.github_id ? Number(ghAccount.github_id) : null
+    if (owner && repo && githubId) {
+      let octokit = null
+      try {
+        octokit = await getInstallationOctokit(repoRes.data.installation_id)
+      } catch (tokenErr: unknown) {
+        const e = tokenErr as {
+          status?: number
+          message?: string
+          response?: { headers?: Record<string, string | number | undefined> }
+        }
+        if (
+          !isRateLimitOrServerError(e?.status, e?.response?.headers, e?.message) &&
+          (e?.status === 401 || e?.status === 403 || e?.status === 404)
+        ) {
+          await revokeRepoAccess(supabase, repoRes.data.id)
+          notFound()
+        }
+      }
+
+      if (octokit) {
+        const outcome = await verifyUserIdCollaboratorPermission(
+          octokit,
+          owner,
+          repo,
+          githubId
+        )
+        if (outcome === 'revoked') {
+          await revokeRepoAccess(supabase, repoRes.data.id)
+          notFound()
+        }
       }
     }
   }

@@ -3,8 +3,9 @@ import { Resend } from 'resend'
 import { createServiceClient } from '@/lib/supabase/service'
 import { getInstallationOctokit, isGitHubAppConfigured } from '@/lib/github/app'
 import {
+  isRateLimitOrServerError,
   revokeRepoAccess,
-  verifyCollaboratorPermissionWithInstallation,
+  verifyUserIdCollaboratorPermission,
 } from '@/lib/github/repo-access'
 import { NextResponse } from 'next/server'
 
@@ -62,31 +63,51 @@ export async function GET(request: Request) {
         .eq('access_revoked', false),
       supabase
         .from('github_accounts')
-        .select('github_login')
+        .select('github_id')
         .eq('user_id', profile.id)
         .maybeSingle(),
     ])
 
     if (!repos || repos.length === 0) continue
 
-    // Verify connecting user's own collaborator permission before including repo in digest
+    const githubId = ghAccount?.github_id ? Number(ghAccount.github_id) : null
     const activeRepos: typeof repos = []
+
     for (const repo of repos) {
-      if (appConfigured && repo.installation_id && ghAccount?.github_login) {
+      if (appConfigured && repo.installation_id && githubId) {
         const [owner, name] = repo.full_name.split('/')
         if (owner && name) {
-          const octokit = await getInstallationOctokit(repo.installation_id)
-          const outcome = await verifyCollaboratorPermissionWithInstallation(
+          let octokit
+          try {
+            octokit = await getInstallationOctokit(repo.installation_id)
+          } catch (tokenErr: unknown) {
+            const e = tokenErr as {
+              status?: number
+              message?: string
+              response?: { headers?: Record<string, string | number | undefined> }
+            }
+            if (
+              !isRateLimitOrServerError(e?.status, e?.response?.headers, e?.message) &&
+              (e?.status === 401 || e?.status === 403 || e?.status === 404)
+            ) {
+              await revokeRepoAccess(supabase, repo.id)
+              continue
+            }
+            // Rate limit / 5xx: do not revoke and do not abort the rest of the run
+            activeRepos.push(repo)
+            continue
+          }
+
+          const outcome = await verifyUserIdCollaboratorPermission(
             octokit,
             owner,
             name,
-            ghAccount.github_login
+            githubId
           )
           if (outcome === 'revoked') {
             await revokeRepoAccess(supabase, repo.id)
             continue
           }
-          // On 'granted' or 'retry' (rate limit / 5xx), do not revoke
         }
       }
       activeRepos.push(repo)
