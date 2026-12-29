@@ -3,33 +3,96 @@ import { createClient } from '@/lib/supabase/server'
 import { buildSystemPrompt } from '@/lib/ai/context'
 import { NextRequest, NextResponse } from 'next/server'
 
-const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY ?? '')
+const MAX_MESSAGE_LENGTH = 2000
+const MAX_HISTORY_ITEMS = 10
+const MAX_REQUESTS_PER_HOUR = 20
 
 export async function POST(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
+    const apiKey = process.env.GEMINI_API_KEY
+    if (!apiKey) {
+      return NextResponse.json(
+        { error: 'AI assistant is not configured (GEMINI_API_KEY missing).' },
+        { status: 503 }
+      )
+    }
+
     const { id } = await params
     const supabase = await createClient()
 
-    const { data: { user }, error: userError } = await supabase.auth.getUser()
+    const {
+      data: { user },
+      error: userError,
+    } = await supabase.auth.getUser()
     if (userError || !user) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
 
-    const { message, history } = await request.json() as {
-      message: string
-      history: Array<{ role: 'user' | 'assistant'; content: string }>
+    // Per-user rate limit: 20 requests per rolling hour
+    const oneHourAgo = new Date(Date.now() - 60 * 60 * 1000).toISOString()
+    const { count: recentCount } = await supabase
+      .from('ai_usage_logs')
+      .select('id', { count: 'exact', head: true })
+      .eq('user_id', user.id)
+      .gte('created_at', oneHourAgo)
+
+    if ((recentCount ?? 0) >= MAX_REQUESTS_PER_HOUR) {
+      return NextResponse.json(
+        {
+          error: `Rate limit reached (${MAX_REQUESTS_PER_HOUR} AI requests per hour). Please try again later.`,
+        },
+        { status: 429 }
+      )
     }
 
-    if (!message || typeof message !== 'string') {
-      return NextResponse.json({ error: 'Message required' }, { status: 400 })
+    const body = (await request.json()) as {
+      message?: unknown
+      history?: unknown
+    }
+
+    if (typeof body.message !== 'string' || !body.message.trim()) {
+      return NextResponse.json({ error: 'Message is required' }, { status: 400 })
+    }
+
+    const message = body.message.trim()
+    if (message.length > MAX_MESSAGE_LENGTH) {
+      return NextResponse.json(
+        { error: `Message must be ${MAX_MESSAGE_LENGTH} characters or fewer.` },
+        { status: 400 }
+      )
+    }
+
+    const rawHistory = Array.isArray(body.history) ? body.history : []
+    const cleanHistory: Array<{ role: 'user' | 'model'; parts: Array<{ text: string }> }> = []
+
+    for (const item of rawHistory.slice(-MAX_HISTORY_ITEMS)) {
+      if (
+        typeof item !== 'object' ||
+        item === null ||
+        typeof (item as { content?: unknown }).content !== 'string'
+      ) {
+        continue
+      }
+      const role = (item as { role?: unknown }).role === 'assistant' ? 'model' : 'user'
+      const text = (item as { content: string }).content.slice(0, MAX_MESSAGE_LENGTH)
+      // Gemini requires history to start with a 'user' turn and alternate roles
+      if (cleanHistory.length === 0 && role !== 'user') continue
+      if (cleanHistory.length > 0 && cleanHistory[cleanHistory.length - 1].role === role) {
+        continue
+      }
+      cleanHistory.push({ role, parts: [{ text }] })
+    }
+    // If history ends on 'user', drop trailing user turn before sendMessage
+    if (cleanHistory.length > 0 && cleanHistory[cleanHistory.length - 1].role === 'user') {
+      cleanHistory.pop()
     }
 
     const { data: repository } = await supabase
       .from('repositories')
-      .select('*')
+      .select('id, name, full_name, description, language')
       .eq('id', id)
       .eq('user_id', user.id)
       .single()
@@ -38,47 +101,51 @@ export async function POST(
       return NextResponse.json({ error: 'Repository not found' }, { status: 404 })
     }
 
-    // Fetch all context data in parallel
-    const [healthRes, insightsRes, findingsRes, commitsRes, prsRes, issuesRes, releasesRes, contributorsRes] =
-      await Promise.all([
-        supabase
-          .from('health_scores')
-          .select('*')
-          .eq('repository_id', id)
-          .order('calculated_at', { ascending: false })
-          .limit(1)
-          .single(),
-        supabase
-          .from('insights')
-          .select('severity, category, title, description, recommendation')
-          .eq('repository_id', id)
-          .eq('status', 'active'),
-        supabase
-          .from('security_findings')
-          .select('severity')
-          .eq('repository_id', id)
-          .eq('status', 'open'),
-        supabase
-          .from('commits')
-          .select('id', { count: 'exact', head: true })
-          .eq('repository_id', id),
-        supabase
-          .from('pull_requests')
-          .select('state, merged, opened_at')
-          .eq('repository_id', id),
-        supabase
-          .from('issues')
-          .select('state')
-          .eq('repository_id', id),
-        supabase
-          .from('releases')
-          .select('id', { count: 'exact', head: true })
-          .eq('repository_id', id),
-        supabase
-          .from('contributors')
-          .select('id', { count: 'exact', head: true })
-          .eq('repository_id', id),
-      ])
+    const [
+      healthRes,
+      insightsRes,
+      findingsRes,
+      commitsRes,
+      prsRes,
+      issuesRes,
+      releasesRes,
+      contributorsRes,
+    ] = await Promise.all([
+      supabase
+        .from('health_scores')
+        .select('overall, activity, pull_requests, issues, security, releases, contributors, documentation, calculated_at')
+        .eq('repository_id', id)
+        .order('calculated_at', { ascending: false })
+        .limit(1)
+        .maybeSingle(),
+      supabase
+        .from('insights')
+        .select('severity, category, title, description, recommendation')
+        .eq('repository_id', id)
+        .eq('status', 'active'),
+      supabase
+        .from('security_findings')
+        .select('severity')
+        .eq('repository_id', id)
+        .eq('status', 'open'),
+      supabase
+        .from('commits')
+        .select('id', { count: 'exact', head: true })
+        .eq('repository_id', id),
+      supabase
+        .from('pull_requests')
+        .select('state, merged, opened_at')
+        .eq('repository_id', id),
+      supabase.from('issues').select('state').eq('repository_id', id),
+      supabase
+        .from('releases')
+        .select('id', { count: 'exact', head: true })
+        .eq('repository_id', id),
+      supabase
+        .from('contributors')
+        .select('id', { count: 'exact', head: true })
+        .eq('repository_id', id),
+    ])
 
     const prs = prsRes.data ?? []
     const now = new Date()
@@ -115,34 +182,26 @@ export async function POST(
       },
     }
 
+    // Record usage before calling Gemini
+    await supabase.from('ai_usage_logs').insert({
+      user_id: user.id,
+      repository_id: id,
+    })
+
     const systemPrompt = buildSystemPrompt(context)
-
-    // Build Gemini chat history
-    // Gemini uses 'user' and 'model' roles
-    const geminiHistory = (history ?? []).slice(-10).map((msg) => ({
-      role: msg.role === 'assistant' ? 'model' : 'user',
-      parts: [{ text: msg.content }],
-    }))
-
+    const genAI = new GoogleGenerativeAI(apiKey)
     const model = genAI.getGenerativeModel({
-      model: 'gemini-3.6-flash',
+      model: process.env.GEMINI_MODEL || 'gemini-2.5-flash',
       systemInstruction: systemPrompt,
     })
 
-
-    const chat = model.startChat({
-      history: geminiHistory,
-    })
-
+    const chat = model.startChat({ history: cleanHistory })
     const result = await chat.sendMessage(message)
     const reply = result.response.text()
 
     return NextResponse.json({ reply })
   } catch (error) {
     console.error('AI request failed:', error)
-    return NextResponse.json(
-      { error: 'AI request failed' },
-      { status: 500 }
-    )
+    return NextResponse.json({ error: 'AI request failed' }, { status: 500 })
   }
 }

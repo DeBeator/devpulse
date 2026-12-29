@@ -8,7 +8,11 @@ import HealthScoreActions from './health-score-actions'
 import InsightsPanel from './insights-panel'
 import SecurityPanel from './security-panel'
 import AIAssistant from './ai-assistant'
+import FixListPanel from './fix-list-panel'
+import ClientReportPanel from './client-report-panel'
+import DisconnectRepoButton from './disconnect-repo-button'
 import AnimatedScore from '@/components/animated-score'
+import { TASK_SEVERITY_ORDER, type TaskSeverity } from '@/lib/tasks/builder'
 
 
 
@@ -69,7 +73,7 @@ export default async function RepositoryDetailPage({ params }: Props) {
 
   if (!repository) notFound()
 
-  const [healthRes, insightsRes, scansRes, findingsRes] = await Promise.all([
+  const [healthRes, insightsRes, scansRes, findingsRes, tasksRes, reportsRes] = await Promise.all([
     supabase
       .from('health_scores')
       .select('*')
@@ -94,11 +98,27 @@ export default async function RepositoryDetailPage({ params }: Props) {
       .select('id, file_path, line_number, secret_type, severity, status')
       .eq('repository_id', id)
       .eq('status', 'open'),
+    supabase
+      .from('fix_tasks')
+      .select('*')
+      .eq('repository_id', id),
+    supabase
+      .from('client_reports')
+      .select('id, token, title, expires_at, created_at')
+      .eq('repository_id', id)
+      .is('revoked_at', null)
+      .order('created_at', { ascending: false }),
   ])
 
   const healthScore = healthRes.data
   const insightsData = insightsRes.data
   const securityScans = scansRes.data
+  const initialReports = reportsRes.data ?? []
+  const initialTasks = [...(tasksRes.data ?? [])].sort(
+    (a, b) =>
+      (TASK_SEVERITY_ORDER[a.severity as TaskSeverity] ?? 99) -
+      (TASK_SEVERITY_ORDER[b.severity as TaskSeverity] ?? 99)
+  )
   const severityOrder: Record<string, number> = {
     critical: 0,
     high: 1,
@@ -228,6 +248,24 @@ export default async function RepositoryDetailPage({ params }: Props) {
 
       <Card>
         <CardHeader>
+          <CardTitle className="text-sm">Weekly fix list</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <FixListPanel repositoryId={id} initialTasks={initialTasks} />
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-sm">Client report link</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <ClientReportPanel repositoryId={id} initialReports={initialReports} />
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
           <CardTitle className="text-sm">Insights</CardTitle>
         </CardHeader>
         <CardContent>
@@ -260,6 +298,18 @@ export default async function RepositoryDetailPage({ params }: Props) {
         </CardHeader>
         <CardContent>
           <AIAssistant repositoryId={id} />
+        </CardContent>
+      </Card>
+
+      <Card className="border-destructive/30">
+        <CardHeader>
+          <CardTitle className="text-sm text-destructive">Disconnect repository</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <DisconnectRepoButton
+            repositoryId={id}
+            repoFullName={repository.full_name}
+          />
         </CardContent>
       </Card>
     </div>

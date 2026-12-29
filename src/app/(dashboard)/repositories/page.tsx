@@ -16,6 +16,7 @@ import {
   AlertTriangle,
 } from 'lucide-react'
 import type { GitHubRepository, ConnectedRepository } from '@/types'
+import DisconnectRepoButton from '@/app/(dashboard)/dashboard/[id]/disconnect-repo-button'
 
 export default function RepositoriesPage() {
   const [githubRepos, setGithubRepos] = useState<GitHubRepository[]>([])
@@ -273,6 +274,13 @@ export default function RepositoriesPage() {
                     >
                       {syncing === repo.id ? 'Syncing...' : 'Sync'}
                     </Button>
+                    <DisconnectRepoButton
+                      repositoryId={repo.id}
+                      repoFullName={repo.full_name}
+                      onDisconnected={() =>
+                        setConnectedRepos((prev) => prev.filter((r) => r.id !== repo.id))
+                      }
+                    />
                   </div>
                 </CardContent>
               </Card>
