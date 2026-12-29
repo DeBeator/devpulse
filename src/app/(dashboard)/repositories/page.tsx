@@ -191,6 +191,11 @@ export default function RepositoriesPage() {
                           Last synced: {new Date(repo.last_synced_at).toLocaleString()}
                         </p>
                       )}
+                      {repo.sync_status === 'error' && repo.sync_error && (
+                        <p className="text-xs text-destructive mt-0.5">
+                          Sync error: {repo.sync_error}
+                        </p>
+                      )}
                     </div>
                   </div>
                   <div className="flex items-center gap-2">

@@ -18,7 +18,18 @@ interface Props {
   params: Promise<{ id: string }>
 }
 
-function ScoreBar({ score, label }: { score: number; label: string }) {
+function ScoreBar({ score, label }: { score: number | null; label: string }) {
+  if (score === null) {
+    return (
+      <div className="space-y-1">
+        <div className="flex justify-between text-sm">
+          <span className="text-muted-foreground">{label}</span>
+          <span className="text-xs text-muted-foreground">Not scanned</span>
+        </div>
+        <div className="h-2 bg-secondary rounded-full overflow-hidden" />
+      </div>
+    )
+  }
   const color = score >= 80 ? 'bg-green-500' : score >= 60 ? 'bg-yellow-500' : 'bg-red-500'
   return (
     <div className="space-y-1">
@@ -58,34 +69,46 @@ export default async function RepositoryDetailPage({ params }: Props) {
 
   if (!repository) notFound()
 
-  const { data: healthScore } = await supabase
-    .from('health_scores')
-    .select('*')
-    .eq('repository_id', id)
-    .order('calculated_at', { ascending: false })
-    .limit(1)
-    .single()
+  const [healthRes, insightsRes, scansRes, findingsRes] = await Promise.all([
+    supabase
+      .from('health_scores')
+      .select('*')
+      .eq('repository_id', id)
+      .order('calculated_at', { ascending: false })
+      .limit(1)
+      .maybeSingle(),
+    supabase
+      .from('insights')
+      .select('*')
+      .eq('repository_id', id)
+      .eq('status', 'active')
+      .order('created_at', { ascending: false }),
+    supabase
+      .from('security_scans')
+      .select('id, status, files_scanned, findings_count, completed_at, is_capped, cap_reason')
+      .eq('repository_id', id)
+      .order('created_at', { ascending: false })
+      .limit(10),
+    supabase
+      .from('security_findings')
+      .select('id, file_path, line_number, secret_type, severity, status')
+      .eq('repository_id', id)
+      .eq('status', 'open'),
+  ])
 
-  const { data: insightsData } = await supabase
-    .from('insights')
-    .select('*')
-    .eq('repository_id', id)
-    .eq('status', 'active')
-    .order('created_at', { ascending: false })
-
-  const { data: securityScans } = await supabase
-    .from('security_scans')
-    .select('*')
-    .eq('repository_id', id)
-    .order('created_at', { ascending: false })
-    .limit(10)
-
-  const { data: securityFindings } = await supabase
-    .from('security_findings')
-    .select('*')
-    .eq('repository_id', id)
-    .eq('status', 'open')
-    .order('severity', { ascending: true })
+  const healthScore = healthRes.data
+  const insightsData = insightsRes.data
+  const securityScans = scansRes.data
+  const severityOrder: Record<string, number> = {
+    critical: 0,
+    high: 1,
+    medium: 2,
+    low: 3,
+  }
+  const securityFindings = [...(findingsRes.data ?? [])].sort(
+    (a, b) =>
+      (severityOrder[a.severity] ?? 99) - (severityOrder[b.severity] ?? 99)
+  )
 
   const overallColor = healthScore
     ? healthScore.overall >= 80

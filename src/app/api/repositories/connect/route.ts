@@ -1,13 +1,7 @@
 import { createClient } from '@/lib/supabase/server'
 import { createGitHubClient } from '@/lib/github/client'
 import { getGitHubToken } from '@/lib/github/token'
-import {
-  syncCommits,
-  syncPullRequests,
-  syncIssues,
-  syncReleases,
-  syncContributors,
-} from '@/lib/github/sync'
+import { syncRepositoryData } from '@/lib/github/sync-service'
 import { NextRequest, NextResponse } from 'next/server'
 
 interface ConnectRepositoryBody {
@@ -29,7 +23,6 @@ export async function POST(request: NextRequest) {
     const supabase = await createClient()
 
     const { data: { user }, error: userError } = await supabase.auth.getUser()
-
     if (userError || !user) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
@@ -48,7 +41,7 @@ export async function POST(request: NextRequest) {
       .select('id')
       .eq('user_id', user.id)
       .eq('github_id', body.github_id)
-      .single()
+      .maybeSingle()
 
     if (existing) {
       return NextResponse.json(
@@ -77,7 +70,7 @@ export async function POST(request: NextRequest) {
       .select()
       .single()
 
-    if (insertError) {
+    if (insertError || !repository) {
       console.error('Failed to connect repository:', insertError)
       return NextResponse.json(
         { error: 'Failed to connect repository' },
@@ -88,85 +81,21 @@ export async function POST(request: NextRequest) {
     // Auto-sync immediately after connecting
     try {
       const accessToken = await getGitHubToken(user.id)
-      if (accessToken && repository) {
-        const [owner, repo] = repository.full_name.split('/')
+      if (accessToken) {
         const octokit = createGitHubClient(accessToken)
-
-        // Update sync status
-        await supabase
-          .from('repositories')
-          .update({ sync_status: 'syncing' })
-          .eq('id', repository.id)
-
-        const since = new Date()
-        since.setDate(since.getDate() - 90)
-
-        const [commits, pullRequests, issues, releases, contributors] =
-          await Promise.all([
-            syncCommits(octokit, owner, repo, since.toISOString()),
-            syncPullRequests(octokit, owner, repo),
-            syncIssues(octokit, owner, repo),
-            syncReleases(octokit, owner, repo),
-            syncContributors(octokit, owner, repo),
-          ])
-
-        if (commits.length > 0) {
-          await supabase.from('commits').upsert(
-            commits.map((c) => ({ ...c, repository_id: repository.id })),
-            { onConflict: 'repository_id,sha' }
-          )
-        }
-
-        if (pullRequests.length > 0) {
-          await supabase.from('pull_requests').upsert(
-            pullRequests.map((pr) => ({ ...pr, repository_id: repository.id })),
-            { onConflict: 'repository_id,github_id' }
-          )
-        }
-
-        if (issues.length > 0) {
-          await supabase.from('issues').upsert(
-            issues.map((issue) => ({
-              ...issue,
-              repository_id: repository.id,
-              labels: JSON.stringify(issue.labels),
-            })),
-            { onConflict: 'repository_id,github_id' }
-          )
-        }
-
-        if (releases.length > 0) {
-          await supabase.from('releases').upsert(
-            releases.map((r) => ({ ...r, repository_id: repository.id })),
-            { onConflict: 'repository_id,github_id' }
-          )
-        }
-
-        if (contributors.length > 0) {
-          await supabase.from('contributors').upsert(
-            contributors.map((c) => ({ ...c, repository_id: repository.id })),
-            { onConflict: 'repository_id,github_login' }
-          )
-        }
-
-        await supabase
-          .from('repositories')
-          .update({
-            sync_status: 'synced',
-            last_synced_at: new Date().toISOString(),
-          })
-          .eq('id', repository.id)
+        await syncRepositoryData(supabase, octokit, repository)
       }
     } catch (syncError) {
-      // Sync failure should not fail the connect
       console.error('Auto-sync failed after connect:', syncError)
-      await supabase
-        .from('repositories')
-        .update({ sync_status: 'error' })
-        .eq('id', repository.id)
     }
 
-    return NextResponse.json({ repository })
+    const { data: updatedRepo } = await supabase
+      .from('repositories')
+      .select('*')
+      .eq('id', repository.id)
+      .single()
+
+    return NextResponse.json({ repository: updatedRepo ?? repository })
   } catch (error) {
     console.error('Failed to connect repository:', error)
     return NextResponse.json(

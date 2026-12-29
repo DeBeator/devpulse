@@ -287,15 +287,19 @@ export default async function DashboardPage() {
                         ].map((m) => (
                           <div key={m.label} className="flex justify-between text-xs">
                             <span className="text-muted-foreground">{m.label}</span>
-                            <span className={
-                              m.value >= 80
-                                ? 'text-green-500'
-                                : m.value >= 60
-                                  ? 'text-yellow-500'
-                                  : 'text-red-400'
-                            }>
-                              {m.value}
-                            </span>
+                            {m.value === null ? (
+                              <span className="text-muted-foreground">Not scanned</span>
+                            ) : (
+                              <span className={
+                                m.value >= 80
+                                  ? 'text-green-500'
+                                  : m.value >= 60
+                                    ? 'text-yellow-500'
+                                    : 'text-red-400'
+                              }>
+                                {m.value}
+                              </span>
+                            )}
                           </div>
                         ))}
                       </div>

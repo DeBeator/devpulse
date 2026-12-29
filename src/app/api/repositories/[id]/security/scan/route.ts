@@ -2,6 +2,7 @@ import { createClient } from '@/lib/supabase/server'
 import { createGitHubClient } from '@/lib/github/client'
 import { getGitHubToken } from '@/lib/github/token'
 import { scanRepository } from '@/lib/security/scanner'
+import { scoreSecurity } from '@/lib/health/scoring'
 import { NextRequest, NextResponse } from 'next/server'
 
 export async function POST(
@@ -36,7 +37,6 @@ export async function POST(
       )
     }
 
-    // Create scan record
     const { data: scan, error: scanError } = await supabase
       .from('security_scans')
       .insert({
@@ -60,60 +60,81 @@ export async function POST(
 
       const result = await scanRepository(octokit, owner, repo, 'quick')
 
-      // Resolve previous findings before inserting new ones
-      await supabase
-        .from('security_findings')
-        .update({ status: 'resolved' })
-        .eq('repository_id', id)
-        .eq('status', 'open')
+      // Only resolve previous findings when the scan completed without being partial/capped.
+      // A failed or partial scan must never resolve existing findings.
+      if (!result.is_partial) {
+        const { error: resolveErr } = await supabase
+          .from('security_findings')
+          .update({ status: 'resolved' })
+          .eq('repository_id', id)
+          .eq('status', 'open')
 
-      // Save findings (never store complete secret values)
-      if (result.findings.length > 0) {
-        await supabase.from('security_findings').insert(
-          result.findings.map((finding) => ({
-            scan_id: scan.id,
-            repository_id: id,
-            file_path: finding.file_path,
-            line_number: finding.line_number,
-            secret_type: finding.secret_type,
-            severity: finding.severity,
-            preview: finding.preview, // already masked
-            status: 'open',
-          }))
-        )
+        if (resolveErr) {
+          throw new Error(`Failed to resolve prior findings: ${resolveErr.message}`)
+        }
       }
 
-      // Update scan record
-      await supabase
+      // Save findings without storing any source lines or previews
+      if (result.findings.length > 0) {
+        const { error: insertFindingsErr } = await supabase
+          .from('security_findings')
+          .insert(
+            result.findings.map((finding) => ({
+              scan_id: scan.id,
+              repository_id: id,
+              file_path: finding.file_path,
+              line_number: finding.line_number,
+              secret_type: finding.secret_type,
+              severity: finding.severity,
+              status: 'open',
+            }))
+          )
+        if (insertFindingsErr) {
+          throw new Error(`Failed to save security findings: ${insertFindingsErr.message}`)
+        }
+      }
+
+      const scanUpdatePayload: Record<string, unknown> = {
+        status: result.is_partial ? 'partial' : 'completed',
+        completed_at: new Date().toISOString(),
+        files_scanned: result.files_scanned,
+        findings_count: result.findings.length,
+        is_capped: result.is_capped,
+        cap_reason: result.cap_reason,
+      }
+
+      const { error: updateScanErr } = await supabase
         .from('security_scans')
-        .update({
-          status: 'completed',
-          completed_at: new Date().toISOString(),
-          files_scanned: result.files_scanned,
-          findings_count: result.findings.length,
-        })
+        .update(scanUpdatePayload)
         .eq('id', scan.id)
 
-      // Calculate security score and update health score
-      const criticalCount = result.findings.filter(
-        (f) => f.severity === 'critical'
-      ).length
-      const highCount = result.findings.filter(
-        (f) => f.severity === 'high'
-      ).length
-      const mediumCount = result.findings.filter(
-        (f) => f.severity === 'medium'
-      ).length
+      if (updateScanErr) {
+        // Fallback if is_capped / cap_reason columns don't exist yet
+        const { error: fallbackErr } = await supabase
+          .from('security_scans')
+          .update({
+            status: 'completed',
+            completed_at: new Date().toISOString(),
+            files_scanned: result.files_scanned,
+            findings_count: result.findings.length,
+          })
+          .eq('id', scan.id)
+        if (fallbackErr) {
+          throw new Error(`Failed to update scan record: ${fallbackErr.message}`)
+        }
+      }
 
-      let securityScore = 100
-      securityScore -= criticalCount * 25
-      securityScore -= highCount * 15
-      securityScore -= mediumCount * 5
-      securityScore = Math.max(0, securityScore)
+      const securityScore = scoreSecurity(result.findings).score
 
       return NextResponse.json({
         scan_id: scan.id,
         files_scanned: result.files_scanned,
+        total_candidate_files: result.total_candidate_files,
+        skipped_by_cap: result.skipped_by_cap,
+        skipped_by_size: result.skipped_by_size,
+        is_capped: result.is_capped,
+        is_partial: result.is_partial,
+        cap_reason: result.cap_reason,
         findings_count: result.findings.length,
         security_score: securityScore,
         findings: result.findings,
@@ -121,7 +142,7 @@ export async function POST(
     } catch (scanErr) {
       await supabase
         .from('security_scans')
-        .update({ status: 'failed' })
+        .update({ status: 'failed', completed_at: new Date().toISOString() })
         .eq('id', scan.id)
       throw scanErr
     }

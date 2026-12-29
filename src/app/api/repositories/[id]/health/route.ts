@@ -1,4 +1,7 @@
 import { createClient } from '@/lib/supabase/server'
+import { createGitHubClient } from '@/lib/github/client'
+import { getGitHubToken } from '@/lib/github/token'
+import { checkHasReadme } from '@/lib/github/sync'
 import { calculateHealthScore } from '@/lib/health/scoring'
 import { NextRequest, NextResponse } from 'next/server'
 
@@ -26,30 +29,72 @@ export async function POST(
       return NextResponse.json({ error: 'Repository not found' }, { status: 404 })
     }
 
-    // Fetch all data for scoring
-    const [commitsRes, prsRes, issuesRes, releasesRes, contributorsRes] =
-      await Promise.all([
-        supabase
-          .from('commits')
-          .select('committed_at, additions, deletions')
-          .eq('repository_id', id),
-        supabase
-          .from('pull_requests')
-          .select('state, merged, opened_at, merged_at, closed_at, review_comments')
-          .eq('repository_id', id),
-        supabase
-          .from('issues')
-          .select('state, opened_at, closed_at')
-          .eq('repository_id', id),
-        supabase
-          .from('releases')
-          .select('published_at, prerelease')
-          .eq('repository_id', id),
-        supabase
-          .from('contributors')
-          .select('contributions')
-          .eq('repository_id', id),
-      ])
+    // Fetch all data for scoring in parallel
+    const [
+      commitsRes,
+      prsRes,
+      issuesRes,
+      releasesRes,
+      contributorsRes,
+      latestScanRes,
+      openFindingsRes,
+    ] = await Promise.all([
+      supabase
+        .from('commits')
+        .select('committed_at, additions, deletions')
+        .eq('repository_id', id),
+      supabase
+        .from('pull_requests')
+        .select('state, merged, opened_at, merged_at, closed_at, review_comments')
+        .eq('repository_id', id),
+      supabase
+        .from('issues')
+        .select('state, opened_at, closed_at')
+        .eq('repository_id', id),
+      supabase
+        .from('releases')
+        .select('published_at, prerelease')
+        .eq('repository_id', id),
+      supabase
+        .from('contributors')
+        .select('contributions')
+        .eq('repository_id', id),
+      supabase
+        .from('security_scans')
+        .select('id, status, completed_at')
+        .eq('repository_id', id)
+        .eq('status', 'completed')
+        .order('completed_at', { ascending: false })
+        .limit(1)
+        .maybeSingle(),
+      supabase
+        .from('security_findings')
+        .select('severity')
+        .eq('repository_id', id)
+        .eq('status', 'open'),
+    ])
+
+    // Check real README existence via GitHub API when credentials are available
+    let hasReadme = Boolean(repository.has_readme)
+    try {
+      const accessToken = await getGitHubToken(user.id)
+      if (accessToken) {
+        const [owner, repo] = repository.full_name.split('/')
+        if (owner && repo) {
+          const octokit = createGitHubClient(accessToken)
+          hasReadme = await checkHasReadme(octokit, owner, repo)
+          await supabase
+            .from('repositories')
+            .update({ has_readme: hasReadme })
+            .eq('id', id)
+        }
+      }
+    } catch {
+      // Keep stored value if GitHub API is unreachable
+    }
+
+    const hasCompletedScan = Boolean(latestScanRes.data)
+    const securityFindings = hasCompletedScan ? (openFindingsRes.data ?? []) : null
 
     const result = calculateHealthScore({
       commits: commitsRes.data ?? [],
@@ -57,10 +102,10 @@ export async function POST(
       issues: issuesRes.data ?? [],
       releases: releasesRes.data ?? [],
       contributors: contributorsRes.data ?? [],
-      hasReadme: true, // assume true for now
+      hasReadme,
+      securityFindings,
     })
 
-    // Save health score
     const { data: healthScore, error: insertError } = await supabase
       .from('health_scores')
       .insert({
@@ -81,7 +126,7 @@ export async function POST(
     if (insertError) {
       console.error('Failed to save health score:', insertError)
       return NextResponse.json(
-        { error: 'Failed to save health score' },
+        { error: `Failed to save health score: ${insertError.message}` },
         { status: 500 }
       )
     }
@@ -126,7 +171,7 @@ export async function GET(
       .eq('repository_id', id)
       .order('calculated_at', { ascending: false })
       .limit(1)
-      .single()
+      .maybeSingle()
 
     return NextResponse.json({ healthScore: healthScore ?? null })
   } catch (error) {

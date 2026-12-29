@@ -27,7 +27,7 @@ export interface HealthScore {
   activity: number
   pull_requests: number
   issues: number
-  security: number
+  security: number | null
   releases: number
   contributors: number
   documentation: number
@@ -62,7 +62,10 @@ export interface ConnectedRepository {
   stargazers_count: number
   forks_count: number
   open_issues_count: number
-  sync_status: 'pending' | 'syncing' | 'synced' | 'error'
+  sync_status: 'pending' | 'queued' | 'syncing' | 'synced' | 'error'
+  sync_error?: string | null
+  has_readme?: boolean
+  installation_id?: number | null
   last_synced_at: string | null
   created_at: string
   updated_at: string
