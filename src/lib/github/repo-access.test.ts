@@ -1,5 +1,8 @@
 import { describe, it, expect, vi } from 'vitest'
-import { enforceUserRepoAccess } from './repo-access'
+import {
+  enforceUserRepoAccess,
+  verifyCollaboratorPermissionWithInstallation,
+} from './repo-access'
 
 describe('enforceUserRepoAccess', () => {
   it('cuts off access and revokes active client reports when GitHub access is revoked', async () => {
@@ -67,5 +70,131 @@ describe('enforceUserRepoAccess', () => {
     )
 
     expect(result).toEqual({ allowed: false, reason: 'token_expired' })
+  })
+
+  it('never revokes on a rate-limited (429 or 403 rate-limit) or 5xx response', async () => {
+    const fromSpy = vi.fn()
+    const fakeServiceClient = { from: fromSpy }
+
+    const responses = [
+      new Response(JSON.stringify({ message: 'Too many requests' }), { status: 429 }),
+      new Response(JSON.stringify({ message: 'API rate limit exceeded' }), {
+        status: 403,
+        headers: { 'x-ratelimit-remaining': '0' },
+      }),
+      new Response(
+        JSON.stringify({ message: 'You have exceeded a secondary rate limit' }),
+        { status: 403 }
+      ),
+      new Response('Bad Gateway', { status: 502 }),
+    ]
+
+    for (const res of responses) {
+      const mockFetch = vi.fn().mockResolvedValue(res)
+      const outcome = await enforceUserRepoAccess(
+        fakeServiceClient as never,
+        {
+          id: 'repo-uuid-101',
+          github_id: 101,
+          installation_id: 55001,
+          access_verified_at: null,
+          access_revoked: false,
+        },
+        'ghu_user_token',
+        { force: true, fetchImpl: mockFetch as unknown as typeof fetch }
+      )
+      expect(outcome).toEqual({ allowed: true })
+    }
+
+    // Confirm revokeRepoAccess (supabase.from(...).update) was never called
+    expect(fromSpy).not.toHaveBeenCalled()
+  })
+})
+
+describe('verifyCollaboratorPermissionWithInstallation', () => {
+  it('returns revoked when a removed user has permission "none" or 404', async () => {
+    const octokitNone = {
+      repos: {
+        getCollaboratorPermissionLevel: vi.fn().mockResolvedValue({
+          data: { permission: 'none' },
+        }),
+      },
+    }
+    expect(
+      await verifyCollaboratorPermissionWithInstallation(
+        octokitNone as never,
+        'org',
+        'client-repo',
+        'removed-dev'
+      )
+    ).toBe('revoked')
+
+    const octokit404 = {
+      repos: {
+        getCollaboratorPermissionLevel: vi.fn().mockRejectedValue({
+          status: 404,
+          message: 'Not Found',
+        }),
+      },
+    }
+    expect(
+      await verifyCollaboratorPermissionWithInstallation(
+        octokit404 as never,
+        'org',
+        'client-repo',
+        'removed-dev'
+      )
+    ).toBe('revoked')
+  })
+
+  it('returns granted when collaborator still has read/write/admin permission', async () => {
+    const octokit = {
+      repos: {
+        getCollaboratorPermissionLevel: vi.fn().mockResolvedValue({
+          data: { permission: 'read' },
+        }),
+      },
+    }
+    expect(
+      await verifyCollaboratorPermissionWithInstallation(
+        octokit as never,
+        'org',
+        'client-repo',
+        'active-dev'
+      )
+    ).toBe('granted')
+  })
+
+  it('returns retry (never revoked) on 429, 403 rate-limit headers/message, or 5xx', async () => {
+    const transientErrors = [
+      { status: 429, message: 'Too Many Requests' },
+      {
+        status: 403,
+        message: 'Forbidden',
+        response: { headers: { 'x-ratelimit-remaining': '0' } },
+      },
+      {
+        status: 403,
+        message: 'You have exceeded a secondary rate limit.',
+        response: { headers: { 'retry-after': '60' } },
+      },
+      { status: 503, message: 'Service Unavailable' },
+    ]
+
+    for (const err of transientErrors) {
+      const octokit = {
+        repos: {
+          getCollaboratorPermissionLevel: vi.fn().mockRejectedValue(err),
+        },
+      }
+      expect(
+        await verifyCollaboratorPermissionWithInstallation(
+          octokit as never,
+          'org',
+          'client-repo',
+          'active-dev'
+        )
+      ).toBe('retry')
+    }
   })
 })

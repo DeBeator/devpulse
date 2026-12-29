@@ -2,7 +2,10 @@ import type { Metadata } from 'next'
 import { notFound } from 'next/navigation'
 import { createServiceClient } from '@/lib/supabase/service'
 import { getInstallationOctokit, isGitHubAppConfigured } from '@/lib/github/app'
-import { revokeRepoAccess } from '@/lib/github/repo-access'
+import {
+  revokeRepoAccess,
+  verifyCollaboratorPermissionWithInstallation,
+} from '@/lib/github/repo-access'
 import ClientReportView from '@/components/client-report-view'
 import type { ClientReportData } from '@/lib/demo/sample-data'
 
@@ -62,7 +65,7 @@ export default async function PublicClientReportPage({ params }: ReportPageProps
   const [repoRes, scoresRes, tasksRes, findingsRes] = await Promise.all([
     supabase
       .from('repositories')
-      .select('id, github_id, full_name, installation_id, access_revoked')
+      .select('id, user_id, github_id, full_name, installation_id, access_revoked')
       .eq('id', reportLink.repository_id)
       .single(),
     supabase
@@ -89,17 +92,25 @@ export default async function PublicClientReportPage({ params }: ReportPageProps
     notFound()
   }
 
-  // Re-verify installation still has access to this repository before rendering report
+  // Re-verify connecting user's own collaborator permission with the installation token.
+  // Never revoke on rate limits (429 / 403 rate-limit) or 5xx.
   if (isGitHubAppConfigured()) {
-    try {
+    const { data: ghAccount } = await supabase
+      .from('github_accounts')
+      .select('github_login')
+      .eq('user_id', repoRes.data.user_id)
+      .maybeSingle()
+
+    const [owner, repo] = repoRes.data.full_name.split('/')
+    if (owner && repo && ghAccount?.github_login) {
       const octokit = await getInstallationOctokit(repoRes.data.installation_id)
-      const [owner, repo] = repoRes.data.full_name.split('/')
-      if (owner && repo) {
-        await octokit.repos.get({ owner, repo })
-      }
-    } catch (err: unknown) {
-      const status = (err as { status?: number })?.status
-      if (status === 401 || status === 403 || status === 404) {
+      const outcome = await verifyCollaboratorPermissionWithInstallation(
+        octokit,
+        owner,
+        repo,
+        ghAccount.github_login
+      )
+      if (outcome === 'revoked') {
         await revokeRepoAccess(supabase, repoRes.data.id)
         notFound()
       }

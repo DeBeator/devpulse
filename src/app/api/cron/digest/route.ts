@@ -1,6 +1,11 @@
 import { timingSafeEqual } from 'crypto'
 import { Resend } from 'resend'
 import { createServiceClient } from '@/lib/supabase/service'
+import { getInstallationOctokit, isGitHubAppConfigured } from '@/lib/github/app'
+import {
+  revokeRepoAccess,
+  verifyCollaboratorPermissionWithInstallation,
+} from '@/lib/github/repo-access'
 import { NextResponse } from 'next/server'
 
 function verifySecret(authHeader: string | null, secret: string | undefined): boolean {
@@ -34,6 +39,7 @@ export async function GET(request: Request) {
     process.env.RESEND_FROM_EMAIL || 'DevPulse <onboarding@resend.dev>'
   const resend = new Resend(resendKey)
   const supabase = createServiceClient()
+  const appConfigured = isGitHubAppConfigured()
 
   const { data: profiles, error } = await supabase
     .from('profiles')
@@ -48,14 +54,47 @@ export async function GET(request: Request) {
   for (const profile of profiles ?? []) {
     if (!profile.email) continue
 
-    const { data: repos } = await supabase
-      .from('repositories')
-      .select('id, full_name')
-      .eq('user_id', profile.id)
+    const [{ data: repos }, { data: ghAccount }] = await Promise.all([
+      supabase
+        .from('repositories')
+        .select('id, full_name, installation_id, access_revoked')
+        .eq('user_id', profile.id)
+        .eq('access_revoked', false),
+      supabase
+        .from('github_accounts')
+        .select('github_login')
+        .eq('user_id', profile.id)
+        .maybeSingle(),
+    ])
 
     if (!repos || repos.length === 0) continue
 
-    const repoIds = repos.map((r) => r.id)
+    // Verify connecting user's own collaborator permission before including repo in digest
+    const activeRepos: typeof repos = []
+    for (const repo of repos) {
+      if (appConfigured && repo.installation_id && ghAccount?.github_login) {
+        const [owner, name] = repo.full_name.split('/')
+        if (owner && name) {
+          const octokit = await getInstallationOctokit(repo.installation_id)
+          const outcome = await verifyCollaboratorPermissionWithInstallation(
+            octokit,
+            owner,
+            name,
+            ghAccount.github_login
+          )
+          if (outcome === 'revoked') {
+            await revokeRepoAccess(supabase, repo.id)
+            continue
+          }
+          // On 'granted' or 'retry' (rate limit / 5xx), do not revoke
+        }
+      }
+      activeRepos.push(repo)
+    }
+
+    if (activeRepos.length === 0) continue
+
+    const repoIds = activeRepos.map((r) => r.id)
     const [scoresRes, tasksRes] = await Promise.all([
       supabase
         .from('health_scores')
@@ -76,7 +115,7 @@ export async function GET(request: Request) {
       }
     }
 
-    const lines = repos.map((r) => {
+    const lines = activeRepos.map((r) => {
       const score = latestScore.get(r.id)
       const openTasks = (tasksRes.data ?? []).filter((t) => t.repository_id === r.id)
       return `- ${r.full_name}: ${score !== undefined ? `${score}/100` : 'No score'} (${openTasks.length} open task${openTasks.length === 1 ? '' : 's'})`

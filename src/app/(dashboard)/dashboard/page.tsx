@@ -75,6 +75,7 @@ export default async function DashboardPage() {
     .from('repositories')
     .select('*')
     .eq('user_id', user.id)
+    .eq('access_revoked', false)
     .order('created_at', { ascending: false })
 
   const repoIds = repositories?.map((r) => r.id) ?? []

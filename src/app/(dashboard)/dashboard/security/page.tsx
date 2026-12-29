@@ -13,6 +13,7 @@ export default async function GlobalSecurityPage() {
     .from('repositories')
     .select('id, full_name')
     .eq('user_id', user.id)
+    .eq('access_revoked', false)
 
   const repoIds = (repositories ?? []).map((r) => r.id)
 

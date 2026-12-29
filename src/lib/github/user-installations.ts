@@ -16,7 +16,7 @@ export type UserInstallationsListResult =
 
 export type UserInstallationReposResult =
   | { ok: true; repositories: InstallationRepoItem[] }
-  | { ok: false; expired: boolean; status: number }
+  | { ok: false; expired: boolean; rateLimited: boolean; status: number }
 
 interface GitHubUserInstallationsResponse {
   installations?: Array<{
@@ -149,10 +149,10 @@ export async function listUserInstallationRepositories(
   fetchImpl: typeof fetch = fetch
 ): Promise<UserInstallationReposResult> {
   if (!userToken) {
-    return { ok: false, expired: true, status: 401 }
+    return { ok: false, expired: true, rateLimited: false, status: 401 }
   }
   if (!Number.isInteger(installationId) || installationId <= 0) {
-    return { ok: false, expired: false, status: 400 }
+    return { ok: false, expired: false, rateLimited: false, status: 400 }
   }
 
   const repositories: InstallationRepoItem[] = []
@@ -173,10 +173,30 @@ export async function listUserInstallationRepositories(
     )
 
     if (res.status === 401) {
-      return { ok: false, expired: true, status: 401 }
+      return { ok: false, expired: true, rateLimited: false, status: 401 }
     }
     if (!res.ok) {
-      return { ok: false, expired: false, status: res.status }
+      const remaining = res.headers.get('x-ratelimit-remaining')
+      const retryAfter = res.headers.get('retry-after')
+      let msg = ''
+      try {
+        const errBody = (await res.json()) as { message?: string }
+        msg = errBody?.message ?? ''
+      } catch {
+        // ignore non-json body
+      }
+      const isRateLimited =
+        res.status === 429 ||
+        (res.status === 403 &&
+          (remaining === '0' ||
+            Boolean(retryAfter) ||
+            /rate limit|secondary rate|abuse/i.test(msg)))
+      return {
+        ok: false,
+        expired: false,
+        rateLimited: isRateLimited,
+        status: res.status,
+      }
     }
 
     const data = (await res.json()) as GitHubUserInstallationReposResponse

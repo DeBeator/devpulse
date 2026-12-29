@@ -1,7 +1,10 @@
 import { timingSafeEqual } from 'crypto'
 import { createServiceClient } from '@/lib/supabase/service'
 import { getInstallationOctokit, isGitHubAppConfigured } from '@/lib/github/app'
-import { revokeRepoAccess } from '@/lib/github/repo-access'
+import {
+  revokeRepoAccess,
+  verifyCollaboratorPermissionWithInstallation,
+} from '@/lib/github/repo-access'
 import { enqueueJob, processJobBatch } from '@/lib/jobs/queue'
 import { NextResponse } from 'next/server'
 
@@ -35,7 +38,7 @@ export async function GET(request: Request) {
 
   const { data: repositories, error: repoErr } = await supabase
     .from('repositories')
-    .select('id, full_name, installation_id, access_revoked')
+    .select('id, user_id, full_name, installation_id, access_revoked')
     .not('installation_id', 'is', null)
     .eq('access_revoked', false)
 
@@ -43,24 +46,52 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: repoErr.message }, { status: 500 })
   }
 
+  const userIds = Array.from(new Set((repositories ?? []).map((r) => r.user_id)))
+  const loginByUser = new Map<string, string>()
+  if (userIds.length > 0) {
+    const { data: accounts } = await supabase
+      .from('github_accounts')
+      .select('user_id, github_login')
+      .in('user_id', userIds)
+    for (const acc of accounts ?? []) {
+      if (acc.github_login) loginByUser.set(acc.user_id, acc.github_login)
+    }
+  }
+
   let enqueued = 0
   let revoked = 0
+  let deferred = 0
+
   for (const repo of repositories ?? []) {
     try {
-      // Periodically verify the installation still has access to this repo
       const [owner, name] = repo.full_name.split('/')
-      if (owner && name && repo.installation_id) {
-        try {
-          const octokit = await getInstallationOctokit(repo.installation_id)
-          await octokit.repos.get({ owner, repo: name })
-        } catch (accessErr: unknown) {
-          const status = (accessErr as { status?: number })?.status
-          if (status === 401 || status === 403 || status === 404) {
-            await revokeRepoAccess(supabase, repo.id)
-            revoked++
-            continue
-          }
+      const username = loginByUser.get(repo.user_id)
+
+      if (owner && name && repo.installation_id && username) {
+        const octokit = await getInstallationOctokit(repo.installation_id)
+        const outcome = await verifyCollaboratorPermissionWithInstallation(
+          octokit,
+          owner,
+          name,
+          username
+        )
+
+        if (outcome === 'revoked') {
+          await revokeRepoAccess(supabase, repo.id)
+          revoked++
+          continue
         }
+
+        if (outcome === 'retry') {
+          // Rate-limited or GitHub 5xx — never revoke; retry on next cron run
+          deferred++
+          continue
+        }
+
+        await supabase
+          .from('repositories')
+          .update({ access_verified_at: new Date().toISOString() })
+          .eq('id', repo.id)
       }
 
       const res = await enqueueJob(supabase, repo.id, 'sync')
@@ -79,6 +110,7 @@ export async function GET(request: Request) {
     repositories: repositories?.length ?? 0,
     enqueued,
     revoked,
+    deferred,
     batch,
   })
 }
