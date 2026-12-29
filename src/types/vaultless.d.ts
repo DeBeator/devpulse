@@ -1,2 +1,9 @@
-declare module 'vaultless'
-declare module 'vaultless/dist/scanner.js'
+declare module 'vaultless/dist/scanner.js' {
+  export interface VaultlessFinding {
+    line: number
+    type: string
+    preview?: string
+  }
+
+  export function scanContent(content: string, filename?: string): VaultlessFinding[]
+}

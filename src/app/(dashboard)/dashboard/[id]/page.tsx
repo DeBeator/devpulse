@@ -1,4 +1,6 @@
 import { createClient } from '@/lib/supabase/server'
+import { createServiceClient } from '@/lib/supabase/service'
+import { cookies } from 'next/headers'
 import { notFound } from 'next/navigation'
 import Link from 'next/link'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
@@ -8,7 +10,13 @@ import HealthScoreActions from './health-score-actions'
 import InsightsPanel from './insights-panel'
 import SecurityPanel from './security-panel'
 import AIAssistant from './ai-assistant'
+import FixListPanel from './fix-list-panel'
+import ClientReportPanel from './client-report-panel'
+import DisconnectRepoButton from './disconnect-repo-button'
 import AnimatedScore from '@/components/animated-score'
+import { TASK_SEVERITY_ORDER, type TaskSeverity } from '@/lib/tasks/builder'
+import { GITHUB_USER_TOKEN_COOKIE } from '@/lib/github/user-installations'
+import { enforceUserRepoAccess } from '@/lib/github/repo-access'
 
 
 
@@ -18,7 +26,18 @@ interface Props {
   params: Promise<{ id: string }>
 }
 
-function ScoreBar({ score, label }: { score: number; label: string }) {
+function ScoreBar({ score, label }: { score: number | null; label: string }) {
+  if (score === null) {
+    return (
+      <div className="space-y-1">
+        <div className="flex justify-between text-sm">
+          <span className="text-muted-foreground">{label}</span>
+          <span className="text-xs text-muted-foreground">Not scanned</span>
+        </div>
+        <div className="h-2 bg-secondary rounded-full overflow-hidden" />
+      </div>
+    )
+  }
   const color = score >= 80 ? 'bg-green-500' : score >= 60 ? 'bg-yellow-500' : 'bg-red-500'
   return (
     <div className="space-y-1">
@@ -58,34 +77,115 @@ export default async function RepositoryDetailPage({ params }: Props) {
 
   if (!repository) notFound()
 
-  const { data: healthScore } = await supabase
-    .from('health_scores')
-    .select('*')
-    .eq('repository_id', id)
-    .order('calculated_at', { ascending: false })
-    .limit(1)
-    .single()
+  // Re-check user access to this repository before showing its data
+  const [sessionRes, cookieStore] = await Promise.all([
+    supabase.auth.getSession(),
+    cookies(),
+  ])
+  const userToken =
+    sessionRes.data.session?.provider_token ??
+    cookieStore.get(GITHUB_USER_TOKEN_COOKIE)?.value ??
+    null
 
-  const { data: insightsData } = await supabase
-    .from('insights')
-    .select('*')
-    .eq('repository_id', id)
-    .eq('status', 'active')
-    .order('created_at', { ascending: false })
+  const serviceClient = createServiceClient()
+  const accessCheck = await enforceUserRepoAccess(
+    serviceClient,
+    repository,
+    userToken
+  )
 
-  const { data: securityScans } = await supabase
-    .from('security_scans')
-    .select('*')
-    .eq('repository_id', id)
-    .order('created_at', { ascending: false })
-    .limit(10)
+  if (!accessCheck.allowed) {
+    if (accessCheck.reason === 'token_expired') {
+      return (
+        <div className="max-w-lg mx-auto py-12 space-y-4">
+          <h1 className="text-xl font-semibold">GitHub session expired</h1>
+          <p className="text-sm text-muted-foreground">
+            Sign in again to confirm your GitHub access to{' '}
+            <span className="font-mono text-foreground">{repository.full_name}</span>.
+          </p>
+          <Button asChild>
+            <a href={`/auth/login?next=${encodeURIComponent(`/dashboard/${id}`)}`}>
+              Sign in again
+            </a>
+          </Button>
+        </div>
+      )
+    }
 
-  const { data: securityFindings } = await supabase
-    .from('security_findings')
-    .select('*')
-    .eq('repository_id', id)
-    .eq('status', 'open')
-    .order('severity', { ascending: true })
+    if (accessCheck.reason === 'revoked') {
+      return (
+        <div className="max-w-lg mx-auto py-12 space-y-4">
+          <h1 className="text-xl font-semibold">Access revoked</h1>
+          <p className="text-sm text-muted-foreground">
+            Your GitHub account no longer has access to{' '}
+            <span className="font-mono text-foreground">{repository.full_name}</span>.
+            Repository data and any shared client reports have been cut off.
+          </p>
+          <DisconnectRepoButton
+            repositoryId={id}
+            repoFullName={repository.full_name}
+          />
+        </div>
+      )
+    }
+  }
+
+  const [healthRes, insightsRes, scansRes, findingsRes, tasksRes, reportsRes] = await Promise.all([
+    supabase
+      .from('health_scores')
+      .select('*')
+      .eq('repository_id', id)
+      .order('calculated_at', { ascending: false })
+      .limit(1)
+      .maybeSingle(),
+    supabase
+      .from('insights')
+      .select('*')
+      .eq('repository_id', id)
+      .eq('status', 'active')
+      .order('created_at', { ascending: false }),
+    supabase
+      .from('security_scans')
+      .select('id, status, files_scanned, findings_count, completed_at, is_capped, cap_reason')
+      .eq('repository_id', id)
+      .order('created_at', { ascending: false })
+      .limit(10),
+    supabase
+      .from('security_findings')
+      .select('id, file_path, line_number, secret_type, severity, status')
+      .eq('repository_id', id)
+      .eq('status', 'open'),
+    supabase
+      .from('fix_tasks')
+      .select('*')
+      .eq('repository_id', id),
+    supabase
+      .from('client_reports')
+      .select('id, token, title, expires_at, created_at')
+      .eq('repository_id', id)
+      .is('revoked_at', null)
+      .order('created_at', { ascending: false }),
+  ])
+
+  const healthScore = healthRes.data
+  const insightsData = insightsRes.data
+  const securityScans = scansRes.data
+  const initialReports = reportsRes.data ?? []
+  const initialTasks = [...(tasksRes.data ?? [])].sort(
+    (a, b) =>
+      (TASK_SEVERITY_ORDER[a.severity as TaskSeverity] ?? 99) -
+      (TASK_SEVERITY_ORDER[b.severity as TaskSeverity] ?? 99)
+  )
+  const severityOrder: Record<string, number> = {
+    critical: 0,
+    high: 1,
+    medium: 2,
+    low: 3,
+  }
+  const securityFindings = [...(findingsRes.data ?? [])].sort(
+    (a, b) =>
+      (severityOrder[a.severity] ?? 99) - (severityOrder[b.severity] ?? 99)
+  )
 
   const overallColor = healthScore
     ? healthScore.overall >= 80
@@ -99,9 +199,32 @@ export default async function RepositoryDetailPage({ params }: Props) {
     <div className="space-y-6">
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-2xl font-semibold">{repository.full_name}</h1>
+          <div className="flex items-center gap-2.5 flex-wrap">
+            <h1 className="text-2xl font-semibold">{repository.full_name}</h1>
+            <span className="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium border bg-secondary text-secondary-foreground">
+              {repository.sync_status === 'syncing'
+                ? 'Running'
+                : repository.sync_status === 'queued'
+                  ? 'Queued'
+                  : repository.sync_status === 'error'
+                    ? 'Failed'
+                    : repository.sync_status === 'synced'
+                      ? 'Synced'
+                      : 'Pending'}
+            </span>
+          </div>
           {repository.description && (
             <p className="text-muted-foreground mt-1">{repository.description}</p>
+          )}
+          <p className="text-xs text-muted-foreground mt-1">
+            {repository.last_synced_at
+              ? `Last synced ${new Date(repository.last_synced_at).toLocaleString()}`
+              : 'Not synced yet'}
+          </p>
+          {repository.sync_status === 'error' && repository.sync_error && (
+            <p className="text-xs text-destructive mt-1">
+              Last sync failed: {repository.sync_error}
+            </p>
           )}
         </div>
         <Button asChild variant="outline" size="sm">
@@ -182,6 +305,24 @@ export default async function RepositoryDetailPage({ params }: Props) {
 
       <Card>
         <CardHeader>
+          <CardTitle className="text-sm">Weekly fix list</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <FixListPanel repositoryId={id} initialTasks={initialTasks} />
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-sm">Client report link</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <ClientReportPanel repositoryId={id} initialReports={initialReports} />
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
           <CardTitle className="text-sm">Insights</CardTitle>
         </CardHeader>
         <CardContent>
@@ -214,6 +355,18 @@ export default async function RepositoryDetailPage({ params }: Props) {
         </CardHeader>
         <CardContent>
           <AIAssistant repositoryId={id} />
+        </CardContent>
+      </Card>
+
+      <Card className="border-destructive/30">
+        <CardHeader>
+          <CardTitle className="text-sm text-destructive">Disconnect repository</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <DisconnectRepoButton
+            repositoryId={id}
+            repoFullName={repository.full_name}
+          />
         </CardContent>
       </Card>
     </div>

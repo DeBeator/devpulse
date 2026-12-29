@@ -1,13 +1,29 @@
 import { verifyWebhookSignature } from '@/lib/github/webhook'
 import { createServiceClient } from '@/lib/supabase/service'
-import { createGitHubClient } from '@/lib/github/client'
-import {
-  syncCommits,
-  syncPullRequests,
-  syncIssues,
-  syncReleases,
-} from '@/lib/github/sync'
+import { enqueueJob } from '@/lib/jobs/queue'
 import { NextRequest, NextResponse } from 'next/server'
+
+interface GitHubWebhookBody {
+  action?: string
+  installation?: {
+    id: number
+    account?: { login?: string; type?: string }
+  }
+  repository?: {
+    id: number
+    full_name: string
+    owner: { login: string }
+  }
+  repositories_removed?: Array<{ id: number; full_name: string }>
+}
+
+const SYNC_EVENTS = new Set([
+  'push',
+  'pull_request',
+  'pull_request_review',
+  'issues',
+  'release',
+])
 
 export async function POST(request: NextRequest) {
   try {
@@ -16,7 +32,6 @@ export async function POST(request: NextRequest) {
     const event = request.headers.get('x-github-event')
     const deliveryId = request.headers.get('x-github-delivery')
 
-    // Verify webhook signature
     const secret = process.env.GITHUB_WEBHOOK_SECRET
     if (!secret) {
       console.error('GITHUB_WEBHOOK_SECRET not configured')
@@ -27,184 +42,126 @@ export async function POST(request: NextRequest) {
     }
 
     if (!verifyWebhookSignature(payload, signature, secret)) {
-      console.warn('Invalid webhook signature')
-      return NextResponse.json(
-        { error: 'Invalid signature' },
-        { status: 401 }
-      )
+      return NextResponse.json({ error: 'Invalid signature' }, { status: 401 })
     }
 
-    // Handle ping event
     if (event === 'ping') {
       return NextResponse.json({ ok: true })
     }
 
-    const body = JSON.parse(payload) as {
-      action?: string
-      repository?: {
-        id: number
-        full_name: string
-        owner: { login: string }
-      }
-    }
-
-    if (!body.repository) {
-      return NextResponse.json({ ok: true })
-    }
-
+    const body = JSON.parse(payload) as GitHubWebhookBody
     const supabase = createServiceClient()
 
-    // Find repository in our database
-    const { data: repository } = await supabase
-      .from('repositories')
-      .select('id, user_id, full_name')
-      .eq('github_id', body.repository.id)
-      .single()
-
-    if (!repository) {
-      // Repository not connected to DevPulse — ignore
+    if (event === 'installation' && body.installation?.id) {
+      const installationId = body.installation.id
+      if (body.action === 'deleted') {
+        await supabase
+          .from('github_installations')
+          .delete()
+          .eq('installation_id', installationId)
+        await supabase
+          .from('repositories')
+          .update({
+            installation_id: null,
+            sync_status: 'error',
+            sync_error: 'GitHub App installation was removed. Reinstall to continue.',
+          })
+          .eq('installation_id', installationId)
+      } else if (body.action === 'suspend') {
+        await supabase
+          .from('github_installations')
+          .update({ suspended: true })
+          .eq('installation_id', installationId)
+      } else if (body.action === 'unsuspend') {
+        await supabase
+          .from('github_installations')
+          .update({ suspended: false })
+          .eq('installation_id', installationId)
+      }
       return NextResponse.json({ ok: true })
     }
 
-    // Idempotency check — skip if already processed
+    if (
+      event === 'installation_repositories' &&
+      body.installation?.id &&
+      body.action === 'removed' &&
+      Array.isArray(body.repositories_removed)
+    ) {
+      const removedIds = body.repositories_removed.map((r) => r.id)
+      if (removedIds.length > 0) {
+        await supabase
+          .from('repositories')
+          .update({
+            installation_id: null,
+            sync_status: 'error',
+            sync_error:
+              'Repository was removed from the GitHub App installation. Reinstall to continue.',
+          })
+          .eq('installation_id', body.installation.id)
+          .in('github_id', removedIds)
+      }
+      return NextResponse.json({ ok: true })
+    }
+
+    if (!body.repository || !event || !SYNC_EVENTS.has(event)) {
+      return NextResponse.json({ ok: true })
+    }
+
+    // Multi-user support: find ALL connected users' rows for this GitHub repository
+    const { data: repositories } = await supabase
+      .from('repositories')
+      .select('id, installation_id')
+      .eq('github_id', body.repository.id)
+
+    if (!repositories || repositories.length === 0) {
+      return NextResponse.json({ ok: true })
+    }
+
     if (deliveryId) {
       const { data: existing } = await supabase
         .from('webhook_events')
         .select('id')
         .eq('github_delivery_id', deliveryId)
-        .single()
+        .maybeSingle()
 
       if (existing) {
         return NextResponse.json({ ok: true, duplicate: true })
       }
     }
 
-    // Record webhook event
     const { data: webhookEvent } = await supabase
       .from('webhook_events')
       .insert({
-        repository_id: repository.id,
+        repository_id: repositories[0].id,
         event_type: event,
         action: body.action ?? null,
         github_delivery_id: deliveryId,
         processed: false,
       })
-      .select()
+      .select('id')
       .single()
 
-    // Get GitHub token for this user
-    const { data: githubAccount } = await supabase
-      .from('github_accounts')
-      .select('access_token')
-      .eq('user_id', repository.user_id)
-      .single()
+    // Enqueue incremental sync jobs for ALL connected users' repositories
+    let queuedCount = 0
+    for (const target of repositories) {
+      if (!target.installation_id && body.installation?.id) {
+        await supabase
+          .from('repositories')
+          .update({ installation_id: body.installation.id })
+          .eq('id', target.id)
+      }
+      await enqueueJob(supabase, target.id, 'sync')
+      queuedCount++
+    }
 
-    if (!githubAccount?.access_token) {
+    if (webhookEvent) {
       await supabase
         .from('webhook_events')
-        .update({ processed: false, error: 'No GitHub token found' })
-        .eq('id', webhookEvent?.id)
-      return NextResponse.json({ ok: true })
+        .update({ processed: true, processed_at: new Date().toISOString() })
+        .eq('id', webhookEvent.id)
     }
 
-    const [owner, repo] = repository.full_name.split('/')
-    const octokit = createGitHubClient(githubAccount.access_token)
-
-    try {
-      // Process based on event type
-      switch (event) {
-        case 'push': {
-          const since = new Date()
-          since.setDate(since.getDate() - 1) // last 24h
-          const commits = await syncCommits(
-            octokit,
-            owner,
-            repo,
-            since.toISOString()
-          )
-          if (commits.length > 0) {
-            await supabase.from('commits').upsert(
-              commits.map((c) => ({ ...c, repository_id: repository.id })),
-              { onConflict: 'repository_id,sha' }
-            )
-          }
-          break
-        }
-
-        case 'pull_request': {
-          const prs = await syncPullRequests(octokit, owner, repo)
-          if (prs.length > 0) {
-            await supabase.from('pull_requests').upsert(
-              prs.map((pr) => ({ ...pr, repository_id: repository.id })),
-              { onConflict: 'repository_id,github_id' }
-            )
-          }
-          break
-        }
-
-        case 'issues': {
-          const issues = await syncIssues(octokit, owner, repo)
-          if (issues.length > 0) {
-            await supabase.from('issues').upsert(
-              issues.map((issue) => ({
-                ...issue,
-                repository_id: repository.id,
-                labels: JSON.stringify(issue.labels),
-              })),
-              { onConflict: 'repository_id,github_id' }
-            )
-          }
-          break
-        }
-
-        case 'release': {
-          const releases = await syncReleases(octokit, owner, repo)
-          if (releases.length > 0) {
-            await supabase.from('releases').upsert(
-              releases.map((r) => ({ ...r, repository_id: repository.id })),
-              { onConflict: 'repository_id,github_id' }
-            )
-          }
-          break
-        }
-
-        default:
-          break
-      }
-
-      // Mark as processed
-      if (webhookEvent) {
-        await supabase
-          .from('webhook_events')
-          .update({
-            processed: true,
-            processed_at: new Date().toISOString(),
-          })
-          .eq('id', webhookEvent.id)
-      }
-
-      // Update last_synced_at
-      await supabase
-        .from('repositories')
-        .update({ last_synced_at: new Date().toISOString() })
-        .eq('id', repository.id)
-
-    } catch (processError) {
-      console.error('Webhook processing error:', processError)
-      if (webhookEvent) {
-        await supabase
-          .from('webhook_events')
-          .update({
-            processed: false,
-            error: processError instanceof Error
-              ? processError.message
-              : 'Processing failed',
-          })
-          .eq('id', webhookEvent.id)
-      }
-    }
-
-    return NextResponse.json({ ok: true })
+    return NextResponse.json({ ok: true, queued_repositories: queuedCount })
   } catch (error) {
     console.error('Webhook handler error:', error)
     return NextResponse.json(

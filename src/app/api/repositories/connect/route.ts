@@ -1,172 +1,235 @@
 import { createClient } from '@/lib/supabase/server'
-import { createGitHubClient } from '@/lib/github/client'
-import { getGitHubToken } from '@/lib/github/token'
+import { createServiceClient } from '@/lib/supabase/service'
+import { isGitHubAppConfigured } from '@/lib/github/app'
 import {
-  syncCommits,
-  syncPullRequests,
-  syncIssues,
-  syncReleases,
-  syncContributors,
-} from '@/lib/github/sync'
+  getGitHubUserToken,
+  listUserInstallations,
+  listUserInstallationRepositories,
+} from '@/lib/github/user-installations'
+import { enqueueJob } from '@/lib/jobs/queue'
 import { NextRequest, NextResponse } from 'next/server'
 
 interface ConnectRepositoryBody {
-  github_id: number
-  name: string
-  full_name: string
-  description: string | null
-  private: boolean
-  html_url: string
-  default_branch: string
-  language: string | null
-  stargazers_count: number
-  forks_count: number
-  open_issues_count: number
+  repository_id: number
+  installation_id: number
 }
 
 export async function POST(request: NextRequest) {
   try {
     const supabase = await createClient()
 
-    const { data: { user }, error: userError } = await supabase.auth.getUser()
-
+    const {
+      data: { user },
+      error: userError,
+    } = await supabase.auth.getUser()
     if (userError || !user) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
 
-    const body: ConnectRepositoryBody = await request.json()
-
-    if (!body.github_id || !body.name || !body.full_name) {
+    if (!isGitHubAppConfigured()) {
       return NextResponse.json(
-        { error: 'Missing required fields' },
+        { error: 'GitHub App is not configured on the server.' },
+        { status: 503 }
+      )
+    }
+
+    const body = (await request.json()) as Partial<ConnectRepositoryBody>
+    const repositoryId = Number(body.repository_id)
+    const installationId = Number(body.installation_id)
+
+    if (
+      !Number.isInteger(repositoryId) ||
+      repositoryId <= 0 ||
+      !Number.isInteger(installationId) ||
+      installationId <= 0
+    ) {
+      return NextResponse.json(
+        { error: 'repository_id and installation_id are required integers' },
         { status: 400 }
       )
     }
 
-    const { data: existing } = await supabase
-      .from('repositories')
-      .select('id')
-      .eq('user_id', user.id)
-      .eq('github_id', body.github_id)
-      .single()
+    // Re-check live with GitHub using the USER token (never the installation token list)
+    const {
+      data: { session },
+    } = await supabase.auth.getSession()
+    const userToken = getGitHubUserToken(request, session?.provider_token)
 
-    if (existing) {
+    if (!userToken) {
       return NextResponse.json(
-        { error: 'Repository already connected' },
-        { status: 409 }
+        {
+          error: 'Your GitHub session expired. Sign in again.',
+          reauth_required: true,
+        },
+        { status: 401 }
       )
     }
 
-    const { data: repository, error: insertError } = await supabase
-      .from('repositories')
-      .insert({
+    const instList = await listUserInstallations(userToken)
+    if (!instList.ok) {
+      if (instList.expired) {
+        return NextResponse.json(
+          {
+            error: 'Your GitHub session expired. Sign in again.',
+            reauth_required: true,
+          },
+          { status: 401 }
+        )
+      }
+      return NextResponse.json(
+        { error: 'Failed to verify GitHub installation access.' },
+        { status: 502 }
+      )
+    }
+
+    const verifiedInstallation = instList.installations.find(
+      (i) => i.id === installationId
+    )
+    if (!verifiedInstallation || verifiedInstallation.suspended) {
+      return NextResponse.json(
+        { error: 'Your GitHub account does not have access to this installation.' },
+        { status: 403 }
+      )
+    }
+
+    // Verify THIS user has access to repository_id via GET /user/installations/{id}/repositories
+    const userReposRes = await listUserInstallationRepositories(
+      userToken,
+      installationId
+    )
+    if (!userReposRes.ok) {
+      if (userReposRes.expired) {
+        return NextResponse.json(
+          {
+            error: 'Your GitHub session expired. Sign in again.',
+            reauth_required: true,
+          },
+          { status: 401 }
+        )
+      }
+      return NextResponse.json(
+        { error: 'Your GitHub account does not have access to this installation.' },
+        { status: 403 }
+      )
+    }
+
+    const ghRepo = userReposRes.repositories.find((r) => r.id === repositoryId)
+    if (!ghRepo) {
+      return NextResponse.json(
+        { error: 'You do not have GitHub access to this repository.' },
+        { status: 403 }
+      )
+    }
+
+    const serviceClient = createServiceClient()
+    const nowIso = new Date().toISOString()
+
+    await serviceClient.from('github_installations').upsert(
+      {
         user_id: user.id,
-        github_id: body.github_id,
-        name: body.name,
-        full_name: body.full_name,
-        description: body.description,
-        private: body.private,
-        html_url: body.html_url,
-        default_branch: body.default_branch,
-        language: body.language,
-        stargazers_count: body.stargazers_count,
-        forks_count: body.forks_count,
-        open_issues_count: body.open_issues_count,
-        sync_status: 'pending',
-      })
-      .select()
-      .single()
+        installation_id: verifiedInstallation.id,
+        account_login: verifiedInstallation.account_login,
+        account_type: verifiedInstallation.account_type,
+        suspended: verifiedInstallation.suspended,
+      },
+      { onConflict: 'user_id,installation_id' }
+    )
 
-    if (insertError) {
-      console.error('Failed to connect repository:', insertError)
-      return NextResponse.json(
-        { error: 'Failed to connect repository' },
-        { status: 500 }
-      )
-    }
+    const { data: existing } = await serviceClient
+      .from('repositories')
+      .select('id, installation_id, access_revoked')
+      .eq('user_id', user.id)
+      .eq('github_id', ghRepo.id)
+      .maybeSingle()
 
-    // Auto-sync immediately after connecting
-    try {
-      const accessToken = await getGitHubToken(user.id)
-      if (accessToken && repository) {
-        const [owner, repo] = repository.full_name.split('/')
-        const octokit = createGitHubClient(accessToken)
-
-        // Update sync status
-        await supabase
-          .from('repositories')
-          .update({ sync_status: 'syncing' })
-          .eq('id', repository.id)
-
-        const since = new Date()
-        since.setDate(since.getDate() - 90)
-
-        const [commits, pullRequests, issues, releases, contributors] =
-          await Promise.all([
-            syncCommits(octokit, owner, repo, since.toISOString()),
-            syncPullRequests(octokit, owner, repo),
-            syncIssues(octokit, owner, repo),
-            syncReleases(octokit, owner, repo),
-            syncContributors(octokit, owner, repo),
-          ])
-
-        if (commits.length > 0) {
-          await supabase.from('commits').upsert(
-            commits.map((c) => ({ ...c, repository_id: repository.id })),
-            { onConflict: 'repository_id,sha' }
-          )
-        }
-
-        if (pullRequests.length > 0) {
-          await supabase.from('pull_requests').upsert(
-            pullRequests.map((pr) => ({ ...pr, repository_id: repository.id })),
-            { onConflict: 'repository_id,github_id' }
-          )
-        }
-
-        if (issues.length > 0) {
-          await supabase.from('issues').upsert(
-            issues.map((issue) => ({
-              ...issue,
-              repository_id: repository.id,
-              labels: JSON.stringify(issue.labels),
-            })),
-            { onConflict: 'repository_id,github_id' }
-          )
-        }
-
-        if (releases.length > 0) {
-          await supabase.from('releases').upsert(
-            releases.map((r) => ({ ...r, repository_id: repository.id })),
-            { onConflict: 'repository_id,github_id' }
-          )
-        }
-
-        if (contributors.length > 0) {
-          await supabase.from('contributors').upsert(
-            contributors.map((c) => ({ ...c, repository_id: repository.id })),
-            { onConflict: 'repository_id,github_login' }
-          )
-        }
-
-        await supabase
+    let repository
+    if (existing) {
+      if (!existing.installation_id || existing.access_revoked) {
+        const { data: relinked, error: relinkErr } = await serviceClient
           .from('repositories')
           .update({
-            sync_status: 'synced',
-            last_synced_at: new Date().toISOString(),
+            installation_id: installationId,
+            access_verified_at: nowIso,
+            access_revoked: false,
+            name: ghRepo.name,
+            full_name: ghRepo.full_name,
+            description: ghRepo.description,
+            private: ghRepo.private,
+            html_url: ghRepo.html_url,
+            default_branch: ghRepo.default_branch,
+            language: ghRepo.language,
+            stargazers_count: ghRepo.stargazers_count,
+            forks_count: ghRepo.forks_count,
+            open_issues_count: ghRepo.open_issues_count,
+            sync_status: 'pending',
+            sync_error: null,
           })
-          .eq('id', repository.id)
+          .eq('id', existing.id)
+          .eq('user_id', user.id)
+          .select()
+          .single()
+
+        if (relinkErr || !relinked) {
+          return NextResponse.json(
+            { error: 'Failed to relink repository' },
+            { status: 500 }
+          )
+        }
+        repository = relinked
+      } else {
+        return NextResponse.json(
+          { error: 'Repository already connected' },
+          { status: 409 }
+        )
       }
-    } catch (syncError) {
-      // Sync failure should not fail the connect
-      console.error('Auto-sync failed after connect:', syncError)
-      await supabase
+    } else {
+      const { data: inserted, error: insertError } = await serviceClient
         .from('repositories')
-        .update({ sync_status: 'error' })
-        .eq('id', repository.id)
+        .insert({
+          user_id: user.id,
+          github_id: ghRepo.id,
+          installation_id: installationId,
+          access_verified_at: nowIso,
+          access_revoked: false,
+          name: ghRepo.name,
+          full_name: ghRepo.full_name,
+          description: ghRepo.description,
+          private: ghRepo.private,
+          html_url: ghRepo.html_url,
+          default_branch: ghRepo.default_branch,
+          language: ghRepo.language,
+          stargazers_count: ghRepo.stargazers_count,
+          forks_count: ghRepo.forks_count,
+          open_issues_count: ghRepo.open_issues_count,
+          sync_status: 'pending',
+        })
+        .select()
+        .single()
+
+      if (insertError || !inserted) {
+        console.error('Failed to connect repository:', insertError)
+        return NextResponse.json(
+          { error: 'Failed to connect repository' },
+          { status: 500 }
+        )
+      }
+      repository = inserted
     }
 
-    return NextResponse.json({ repository })
+    try {
+      await enqueueJob(serviceClient, repository.id, 'sync')
+      await enqueueJob(serviceClient, repository.id, 'scan')
+    } catch (queueError) {
+      console.error('Failed to enqueue initial jobs after connect:', queueError)
+    }
+
+    const { data: updatedRepo } = await serviceClient
+      .from('repositories')
+      .select('*')
+      .eq('id', repository.id)
+      .single()
+
+    return NextResponse.json({ repository: updatedRepo ?? repository })
   } catch (error) {
     console.error('Failed to connect repository:', error)
     return NextResponse.json(

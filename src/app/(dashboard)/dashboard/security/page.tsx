@@ -13,6 +13,7 @@ export default async function GlobalSecurityPage() {
     .from('repositories')
     .select('id, full_name')
     .eq('user_id', user.id)
+    .eq('access_revoked', false)
 
   const repoIds = (repositories ?? []).map((r) => r.id)
 
@@ -27,10 +28,9 @@ export default async function GlobalSecurityPage() {
 
   const { data: findings } = await supabase
     .from('security_findings')
-    .select('*')
+    .select('id, repository_id, file_path, line_number, secret_type, severity, status')
     .in('repository_id', repoIds)
     .eq('status', 'open')
-    .order('severity', { ascending: true })
 
   const { data: scans } = await supabase
     .from('security_scans')
@@ -46,7 +46,16 @@ export default async function GlobalSecurityPage() {
     }
   }
 
-  const allFindings = findings ?? []
+  const severityOrder: Record<string, number> = {
+    critical: 0,
+    high: 1,
+    medium: 2,
+    low: 3,
+  }
+  const allFindings = [...(findings ?? [])].sort(
+    (a, b) =>
+      (severityOrder[a.severity] ?? 99) - (severityOrder[b.severity] ?? 99)
+  )
   const critical = allFindings.filter((f) => f.severity === 'critical')
   const high = allFindings.filter((f) => f.severity === 'high')
   const medium = allFindings.filter((f) => f.severity === 'medium')
@@ -116,7 +125,11 @@ export default async function GlobalSecurityPage() {
                 </div>
                 <div className="text-xs text-muted-foreground">
                   {scan
-                    ? `Last scan: ${new Date(scan.completed_at ?? '').toLocaleDateString()} · ${scan.findings_count ?? 0} findings`
+                    ? `Last scan: ${
+                        scan.completed_at
+                          ? new Date(scan.completed_at).toLocaleDateString()
+                          : scan.status
+                      } · ${scan.findings_count ?? 0} findings`
                     : 'No scan yet'}
                 </div>
               </Link>
@@ -159,9 +172,6 @@ export default async function GlobalSecurityPage() {
                   {finding.file_path}
                   {finding.line_number ? `:${finding.line_number}` : ''}
                 </p>
-                <code className="text-xs bg-secondary px-2 py-1 rounded block">
-                  {finding.preview}
-                </code>
               </div>
             ))}
           </div>

@@ -55,125 +55,383 @@ export interface SyncContributor {
   contributions: number
 }
 
+const DEFAULT_MAX_PAGES = 5
+
+export async function checkHasReadme(
+  octokit: Octokit,
+  owner: string,
+  repo: string
+): Promise<boolean> {
+  try {
+    await octokit.repos.getReadme({ owner, repo })
+    return true
+  } catch (err: unknown) {
+    const status = (err as { status?: number })?.status
+    if (status === 404) return false
+    throw err
+  }
+}
+
+interface GraphQLCommitNode {
+  oid: string
+  messageHeadline: string
+  committedDate: string
+  additions: number
+  deletions: number
+  author?: {
+    name?: string | null
+    email?: string | null
+    user?: { login?: string | null } | null
+  } | null
+}
+
+interface GraphQLCommitsResponse {
+  repository: {
+    defaultBranchRef?: {
+      target?: {
+        history?: {
+          pageInfo: { hasNextPage: boolean; endCursor: string | null }
+          nodes: GraphQLCommitNode[]
+        }
+      } | null
+    } | null
+  } | null
+}
+
+/**
+ * Sync commits using GitHub GraphQL API to retrieve additions/deletions in bulk
+ * (1 request per 100 commits instead of 1 request per commit), with a REST fallback.
+ */
 export async function syncCommits(
   octokit: Octokit,
   owner: string,
   repo: string,
-  since?: string
+  since?: string,
+  maxPages = DEFAULT_MAX_PAGES
 ): Promise<SyncCommit[]> {
-  const commits: SyncCommit[] = []
-  let page = 1
+  try {
+    const commits: SyncCommit[] = []
+    let cursor: string | null = null
+    let pages = 0
 
-  while (true) {
-    const { data } = await octokit.repos.listCommits({
-      owner,
-      repo,
-      per_page: 100,
-      page,
-      since,
-    })
-
-    if (data.length === 0) break
-
-    for (const commit of data) {
-      let additions = 0
-      let deletions = 0
-
-      try {
-        const { data: detail } = await octokit.repos.getCommit({
+    while (pages < maxPages) {
+      const response: GraphQLCommitsResponse = await octokit.graphql(
+        `
+        query ($owner: String!, $repo: String!, $since: GitTimestamp, $cursor: String) {
+          repository(owner: $owner, name: $repo) {
+            defaultBranchRef {
+              target {
+                ... on Commit {
+                  history(first: 100, since: $since, after: $cursor) {
+                    pageInfo {
+                      hasNextPage
+                      endCursor
+                    }
+                    nodes {
+                      oid
+                      messageHeadline
+                      committedDate
+                      additions
+                      deletions
+                      author {
+                        name
+                        email
+                        user {
+                          login
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+        `,
+        {
           owner,
           repo,
-          ref: commit.sha,
+          since: since ?? null,
+          cursor,
+        }
+      )
+
+      const history = response.repository?.defaultBranchRef?.target?.history
+      if (!history || history.nodes.length === 0) break
+
+      for (const node of history.nodes) {
+        commits.push({
+          sha: node.oid,
+          message: node.messageHeadline ?? '',
+          author_name: node.author?.name ?? null,
+          author_email: node.author?.email ?? null,
+          author_github_login: node.author?.user?.login ?? null,
+          additions: node.additions ?? 0,
+          deletions: node.deletions ?? 0,
+          committed_at: node.committedDate,
         })
-        additions = detail.stats?.additions ?? 0
-        deletions = detail.stats?.deletions ?? 0
-      } catch {
-        // stats not critical — continue
       }
 
-      commits.push({
-        sha: commit.sha,
-        message: commit.commit.message.split('\n')[0],
-        author_name: commit.commit.author?.name ?? null,
-        author_email: commit.commit.author?.email ?? null,
-        author_github_login: commit.author?.login ?? null,
-        additions,
-        deletions,
-        committed_at: commit.commit.author?.date ?? new Date().toISOString(),
-      })
+      if (!history.pageInfo.hasNextPage || !history.pageInfo.endCursor) break
+      cursor = history.pageInfo.endCursor
+      pages++
     }
 
-    if (data.length < 100) break
-    page++
-  }
+    return commits
+  } catch {
+    // Fallback to REST listCommits (no N+1 getCommit per commit)
+    const commits: SyncCommit[] = []
+    let page = 1
 
-  return commits
+    while (page <= maxPages) {
+      const { data } = await octokit.repos.listCommits({
+        owner,
+        repo,
+        per_page: 100,
+        page,
+        since,
+      })
+
+      if (data.length === 0) break
+
+      for (const commit of data) {
+        commits.push({
+          sha: commit.sha,
+          message: commit.commit.message.split('\n')[0],
+          author_name: commit.commit.author?.name ?? null,
+          author_email: commit.commit.author?.email ?? null,
+          author_github_login: commit.author?.login ?? null,
+          additions: 0,
+          deletions: 0,
+          committed_at: commit.commit.author?.date ?? new Date().toISOString(),
+        })
+      }
+
+      if (data.length < 100) break
+      page++
+    }
+
+    return commits
+  }
 }
 
+interface GraphQLPRNode {
+  databaseId: number | null
+  number: number
+  title: string
+  state: 'OPEN' | 'CLOSED' | 'MERGED'
+  isDraft: boolean
+  additions: number
+  deletions: number
+  changedFiles: number
+  createdAt: string
+  mergedAt: string | null
+  closedAt: string | null
+  author?: { login?: string | null } | null
+  reviews?: {
+    totalCount: number
+    nodes?: Array<{ state: string }>
+  } | null
+  reviewThreads?: {
+    totalCount: number
+  } | null
+}
+
+interface GraphQLPRsResponse {
+  repository: {
+    pullRequests?: {
+      pageInfo: { hasNextPage: boolean; endCursor: string | null }
+      nodes: GraphQLPRNode[]
+    } | null
+  } | null
+}
+
+/**
+ * Sync pull requests with real additions, deletions, changed_files, and review counts.
+ * Counts formal reviews (including approvals with zero comments) as reviewed.
+ */
 export async function syncPullRequests(
   octokit: Octokit,
   owner: string,
-  repo: string
+  repo: string,
+  maxPages = DEFAULT_MAX_PAGES
 ): Promise<SyncPullRequest[]> {
-  const prs: SyncPullRequest[] = []
-  let page = 1
+  try {
+    const prs: SyncPullRequest[] = []
+    let cursor: string | null = null
+    let pages = 0
 
-  while (true) {
-    const { data } = await octokit.pulls.list({
-      owner,
-      repo,
-      state: 'all',
-      per_page: 100,
-      page,
-      sort: 'updated',
-      direction: 'desc',
-    })
-
-    if (data.length === 0) break
-
-    prs.push(
-      ...data.map((pr) => {
-        const item = pr as typeof pr & {
-          additions?: number
-          deletions?: number
-          changed_files?: number
-          review_comments?: number
+    while (pages < maxPages) {
+      const response: GraphQLPRsResponse = await octokit.graphql(
+        `
+        query ($owner: String!, $repo: String!, $cursor: String) {
+          repository(owner: $owner, name: $repo) {
+            pullRequests(
+              first: 100
+              after: $cursor
+              orderBy: { field: UPDATED_AT, direction: DESC }
+            ) {
+              pageInfo {
+                hasNextPage
+                endCursor
+              }
+              nodes {
+                databaseId
+                number
+                title
+                state
+                isDraft
+                additions
+                deletions
+                changedFiles
+                createdAt
+                mergedAt
+                closedAt
+                author {
+                  login
+                }
+                reviews(first: 20) {
+                  totalCount
+                  nodes {
+                    state
+                  }
+                }
+                reviewThreads {
+                  totalCount
+                }
+              }
+            }
+          }
         }
-        return {
-          github_id: item.id,
-          number: item.number,
-          title: item.title,
-          state: (item.state === 'open' ? 'open' : 'closed') as 'open' | 'closed',
-          merged: item.merged_at !== null,
-          draft: item.draft ?? false,
-          author_github_login: item.user?.login ?? null,
-          additions: item.additions ?? 0,
-          deletions: item.deletions ?? 0,
-          changed_files: item.changed_files ?? 0,
-          review_comments: item.review_comments ?? 0,
-          opened_at: item.created_at,
-          merged_at: item.merged_at ?? null,
-          closed_at: item.closed_at ?? null,
-        }
+        `,
+        { owner, repo, cursor }
+      )
+
+      const prConn = response.repository?.pullRequests
+      if (!prConn || prConn.nodes.length === 0) break
+
+      for (const node of prConn.nodes) {
+        if (!node.databaseId) continue
+        const formalReviews = (node.reviews?.nodes ?? []).filter(
+          (r) =>
+            r.state === 'APPROVED' ||
+            r.state === 'CHANGES_REQUESTED' ||
+            r.state === 'COMMENTED'
+        ).length
+        const threadCount = node.reviewThreads?.totalCount ?? 0
+        // Count approvals with no comments as reviewed (>= 1)
+        const reviewActivityCount = Math.max(
+          formalReviews,
+          node.reviews?.totalCount ?? 0,
+          threadCount
+        )
+
+        prs.push({
+          github_id: node.databaseId,
+          number: node.number,
+          title: node.title,
+          state: node.state === 'OPEN' ? 'open' : 'closed',
+          merged: node.state === 'MERGED' || node.mergedAt !== null,
+          draft: node.isDraft,
+          author_github_login: node.author?.login ?? null,
+          additions: node.additions ?? 0,
+          deletions: node.deletions ?? 0,
+          changed_files: node.changedFiles ?? 0,
+          review_comments: reviewActivityCount,
+          opened_at: node.createdAt,
+          merged_at: node.mergedAt ?? null,
+          closed_at: node.closedAt ?? null,
+        })
+      }
+
+      if (!prConn.pageInfo.hasNextPage || !prConn.pageInfo.endCursor) break
+      cursor = prConn.pageInfo.endCursor
+      pages++
+    }
+
+    return prs
+  } catch {
+    // REST fallback: list PRs + hydrate detail & reviews for recent PRs
+    const prs: SyncPullRequest[] = []
+    let page = 1
+
+    while (page <= maxPages) {
+      const { data } = await octokit.pulls.list({
+        owner,
+        repo,
+        state: 'all',
+        per_page: 100,
+        page,
+        sort: 'updated',
+        direction: 'desc',
       })
-    )
 
-    if (data.length < 100) break
-    page++
+      if (data.length === 0) break
+
+      for (const pr of data) {
+        let additions = 0
+        let deletions = 0
+        let changedFiles = 0
+        let reviewCount = 0
+
+        if (prs.length < 30) {
+          try {
+            const [detailRes, reviewsRes] = await Promise.all([
+              octokit.pulls.get({ owner, repo, pull_number: pr.number }),
+              octokit.pulls.listReviews({ owner, repo, pull_number: pr.number, per_page: 20 }),
+            ])
+            additions = detailRes.data.additions ?? 0
+            deletions = detailRes.data.deletions ?? 0
+            changedFiles = detailRes.data.changed_files ?? 0
+            const formalReviews = reviewsRes.data.filter(
+              (r) =>
+                r.state === 'APPROVED' ||
+                r.state === 'CHANGES_REQUESTED' ||
+                r.state === 'COMMENTED'
+            ).length
+            reviewCount = Math.max(formalReviews, detailRes.data.review_comments ?? 0)
+          } catch {
+            // continue with zeros if rate-limited
+          }
+        }
+
+        prs.push({
+          github_id: pr.id,
+          number: pr.number,
+          title: pr.title,
+          state: pr.state === 'open' ? 'open' : 'closed',
+          merged: pr.merged_at !== null,
+          draft: pr.draft ?? false,
+          author_github_login: pr.user?.login ?? null,
+          additions,
+          deletions,
+          changed_files: changedFiles,
+          review_comments: reviewCount,
+          opened_at: pr.created_at,
+          merged_at: pr.merged_at ?? null,
+          closed_at: pr.closed_at ?? null,
+        })
+      }
+
+      if (data.length < 100) break
+      page++
+    }
+
+    return prs
   }
-
-  return prs
 }
 
 export async function syncIssues(
   octokit: Octokit,
   owner: string,
-  repo: string
+  repo: string,
+  since?: string,
+  maxPages = DEFAULT_MAX_PAGES
 ): Promise<SyncIssue[]> {
   const issues: SyncIssue[] = []
   let page = 1
 
-  while (true) {
+  while (page <= maxPages) {
     const { data } = await octokit.issues.listForRepo({
       owner,
       repo,
@@ -182,11 +440,11 @@ export async function syncIssues(
       page,
       sort: 'updated',
       direction: 'desc',
+      since,
     })
 
     if (data.length === 0) break
 
-    // Filter out pull requests (GitHub issues API returns PRs too)
     const realIssues = data.filter((issue) => !issue.pull_request)
 
     issues.push(
@@ -214,12 +472,13 @@ export async function syncIssues(
 export async function syncReleases(
   octokit: Octokit,
   owner: string,
-  repo: string
+  repo: string,
+  maxPages = DEFAULT_MAX_PAGES
 ): Promise<SyncRelease[]> {
   const releases: SyncRelease[] = []
   let page = 1
 
-  while (true) {
+  while (page <= maxPages) {
     const { data } = await octokit.repos.listReleases({
       owner,
       repo,

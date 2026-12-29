@@ -1,5 +1,13 @@
 import { createClient } from '@/lib/supabase/server'
+import { guardRepositoryAccess } from '@/lib/github/require-repo-access'
 import { NextRequest, NextResponse } from 'next/server'
+
+const SEVERITY_ORDER: Record<string, number> = {
+  critical: 0,
+  high: 1,
+  medium: 2,
+  low: 3,
+}
 
 export async function GET(
   request: NextRequest,
@@ -16,7 +24,7 @@ export async function GET(
 
     const { data: repository } = await supabase
       .from('repositories')
-      .select('id')
+      .select('id, github_id, installation_id, access_verified_at, access_revoked')
       .eq('id', id)
       .eq('user_id', user.id)
       .single()
@@ -25,23 +33,31 @@ export async function GET(
       return NextResponse.json({ error: 'Repository not found' }, { status: 404 })
     }
 
-    const { data: scans } = await supabase
-      .from('security_scans')
-      .select('*')
-      .eq('repository_id', id)
-      .order('created_at', { ascending: false })
-      .limit(10)
+    const denied = await guardRepositoryAccess(request, supabase, repository)
+    if (denied) return denied
 
-    const { data: findings } = await supabase
-      .from('security_findings')
-      .select('*')
-      .eq('repository_id', id)
-      .eq('status', 'open')
-      .order('severity', { ascending: true })
+    const [scansRes, findingsRes] = await Promise.all([
+      supabase
+        .from('security_scans')
+        .select('id, status, files_scanned, findings_count, started_at, completed_at, is_capped, cap_reason, created_at')
+        .eq('repository_id', id)
+        .order('created_at', { ascending: false })
+        .limit(10),
+      supabase
+        .from('security_findings')
+        .select('id, scan_id, repository_id, file_path, line_number, secret_type, severity, status, created_at')
+        .eq('repository_id', id)
+        .eq('status', 'open'),
+    ])
+
+    const sortedFindings = [...(findingsRes.data ?? [])].sort(
+      (a, b) =>
+        (SEVERITY_ORDER[a.severity] ?? 99) - (SEVERITY_ORDER[b.severity] ?? 99)
+    )
 
     return NextResponse.json({
-      scans: scans ?? [],
-      findings: findings ?? [],
+      scans: scansRes.data ?? [],
+      findings: sortedFindings,
     })
   } catch (error) {
     console.error('Failed to fetch security data:', error)

@@ -14,6 +14,7 @@ export default async function GlobalAnalyticsPage() {
     .from('repositories')
     .select('*')
     .eq('user_id', user.id)
+    .eq('access_revoked', false)
     .order('created_at', { ascending: false })
 
   if (!repositories || repositories.length === 0) {

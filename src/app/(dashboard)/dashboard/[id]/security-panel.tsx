@@ -2,7 +2,7 @@
 
 import { useState } from 'react'
 import { Button } from '@/components/ui/button'
-import { Shield, ShieldAlert, ShieldCheck, RefreshCw } from 'lucide-react'
+import { Shield, ShieldAlert, ShieldCheck, RefreshCw, AlertTriangle } from 'lucide-react'
 
 interface Finding {
   id: string
@@ -10,7 +10,6 @@ interface Finding {
   line_number: number | null
   secret_type: string
   severity: 'critical' | 'high' | 'medium' | 'low'
-  preview: string
 }
 
 interface Scan {
@@ -19,6 +18,8 @@ interface Scan {
   files_scanned: number
   findings_count: number
   completed_at: string | null
+  is_capped?: boolean | null
+  cap_reason?: string | null
 }
 
 interface SecurityPanelProps {
@@ -47,12 +48,18 @@ export default function SecurityPanel({
     files_scanned: number
     findings_count: number
     security_score: number
+    is_capped: boolean
+    is_partial: boolean
+    cap_reason: string | null
   } | null>(null)
+
+  const [queuedNotice, setQueuedNotice] = useState<string | null>(null)
 
   async function runScan() {
     try {
       setScanning(true)
       setError(null)
+      setQueuedNotice(null)
 
       const res = await fetch(
         `/api/repositories/${repositoryId}/security/scan`,
@@ -65,13 +72,23 @@ export default function SecurityPanel({
         throw new Error(data.error ?? 'Scan failed')
       }
 
-      setLastResult({
-        files_scanned: data.files_scanned,
-        findings_count: data.findings_count,
-        security_score: data.security_score,
-      })
+      if (data.queued) {
+        setQueuedNotice(
+          data.already_queued
+            ? 'A security scan is already queued or running for this repository.'
+            : 'Security scan queued. Results will appear once the background worker completes.'
+        )
+      } else {
+        setLastResult({
+          files_scanned: data.files_scanned,
+          findings_count: data.findings_count,
+          security_score: data.security_score,
+          is_capped: Boolean(data.is_capped),
+          is_partial: Boolean(data.is_partial),
+          cap_reason: data.cap_reason ?? null,
+        })
+      }
 
-      // Refresh findings
       const findingsRes = await fetch(
         `/api/repositories/${repositoryId}/security/findings`
       )
@@ -88,6 +105,9 @@ export default function SecurityPanel({
   }
 
   const lastScan = scans[0]
+  const showCappedBanner =
+    lastResult?.is_partial || lastScan?.is_capped || lastScan?.status === 'partial'
+  const capReason = lastResult?.cap_reason ?? lastScan?.cap_reason
 
   return (
     <div className="space-y-4">
@@ -115,9 +135,30 @@ export default function SecurityPanel({
         </Button>
       </div>
 
+      {showCappedBanner && (
+        <div className="rounded-md bg-amber-500/10 border border-amber-500/30 p-3 text-xs text-amber-700 dark:text-amber-300 flex items-start gap-2">
+          <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" />
+          <div>
+            <p className="font-medium">Partial scan — coverage was capped</p>
+            <p className="mt-0.5">
+              {capReason ?? 'Some files were skipped due to file count or size limits.'}{' '}
+              Existing open findings were preserved until a complete scan runs.
+            </p>
+          </div>
+        </div>
+      )}
+
+      {queuedNotice && (
+        <div className="rounded-md bg-primary/5 border border-primary/20 p-3 text-xs text-muted-foreground">
+          {queuedNotice}
+        </div>
+      )}
+
       {lastResult && (
         <div className="rounded-md bg-primary/5 border border-primary/20 p-3 text-sm space-y-1">
-          <p className="font-medium">Scan complete</p>
+          <p className="font-medium">
+            {lastResult.is_partial ? 'Partial scan finished' : 'Scan complete'}
+          </p>
           <p className="text-muted-foreground">
             {lastResult.files_scanned} files scanned ·{' '}
             {lastResult.findings_count} finding{lastResult.findings_count !== 1 ? 's' : ''} ·{' '}
@@ -131,7 +172,9 @@ export default function SecurityPanel({
           Last scan:{' '}
           {lastScan.completed_at
             ? new Date(lastScan.completed_at).toLocaleString()
-            : 'In progress'}{' '}
+            : lastScan.status === 'failed'
+              ? 'Failed'
+              : 'In progress'}{' '}
           · {lastScan.files_scanned ?? 0} files · {lastScan.findings_count ?? 0} findings
         </p>
       )}
@@ -152,7 +195,7 @@ export default function SecurityPanel({
           {findings.map((finding, i) => (
             <div
               key={finding.id ?? i}
-              className="p-3 rounded-lg border bg-card space-y-2"
+              className="p-3 rounded-lg border bg-card space-y-1.5"
             >
               <div className="flex items-center justify-between gap-2">
                 <span className="text-sm font-medium">{finding.secret_type}</span>
@@ -168,9 +211,6 @@ export default function SecurityPanel({
                 {finding.file_path}
                 {finding.line_number ? `:${finding.line_number}` : ''}
               </p>
-              <code className="text-xs bg-secondary px-2 py-1 rounded block">
-                {finding.preview}
-              </code>
             </div>
           ))}
         </div>
@@ -186,7 +226,7 @@ export default function SecurityPanel({
         >
           Vaultless
         </a>{' '}
-        by FarukDev.
+        by FarukDev. Source lines are never stored or displayed.
       </p>
     </div>
   )

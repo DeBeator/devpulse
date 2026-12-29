@@ -1,4 +1,5 @@
 import { createClient } from '@/lib/supabase/server'
+import { createServiceClient } from '@/lib/supabase/service'
 import { generateInsights } from '@/lib/insights/engine'
 import { NextRequest, NextResponse } from 'next/server'
 
@@ -58,30 +59,49 @@ export async function POST(
       contributors: contributorsRes.data ?? [],
     })
 
-    // Clear existing active insights for this repo
-    await supabase
+    const serviceClient = createServiceClient()
+
+    const { error: resolveError } = await serviceClient
       .from('insights')
       .update({ status: 'resolved' })
       .eq('repository_id', id)
       .eq('status', 'active')
 
-    // Insert new insights
-    if (insights.length > 0) {
-      await supabase.from('insights').insert(
-        insights.map((insight) => ({
-          repository_id: id,
-          severity: insight.severity,
-          category: insight.category,
-          title: insight.title,
-          description: insight.description,
-          recommendation: insight.recommendation,
-          evidence: insight.evidence,
-          status: 'active',
-        }))
+    if (resolveError) {
+      return NextResponse.json(
+        { error: `Failed to resolve old insights: ${resolveError.message}` },
+        { status: 500 }
       )
     }
 
-    return NextResponse.json({ insights, count: insights.length })
+    let inserted = insights
+    if (insights.length > 0) {
+      const { data: rows, error: insertError } = await serviceClient
+        .from('insights')
+        .insert(
+          insights.map((insight) => ({
+            repository_id: id,
+            severity: insight.severity,
+            category: insight.category,
+            title: insight.title,
+            description: insight.description,
+            recommendation: insight.recommendation,
+            evidence: insight.evidence,
+            status: 'active',
+          }))
+        )
+        .select()
+
+      if (insertError) {
+        return NextResponse.json(
+          { error: `Failed to save insights: ${insertError.message}` },
+          { status: 500 }
+        )
+      }
+      if (rows) inserted = rows
+    }
+
+    return NextResponse.json({ insights: inserted, count: inserted.length })
   } catch (error) {
     console.error('Insight generation failed:', error)
     return NextResponse.json(
