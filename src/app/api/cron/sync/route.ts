@@ -1,6 +1,6 @@
 import { timingSafeEqual } from 'crypto'
 import { createServiceClient } from '@/lib/supabase/service'
-import { createGitHubClient } from '@/lib/github/client'
+import { getInstallationOctokit, isGitHubAppConfigured } from '@/lib/github/app'
 import { syncRepositoryData } from '@/lib/github/sync-service'
 import { NextResponse } from 'next/server'
 
@@ -24,11 +24,18 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   }
 
+  if (!isGitHubAppConfigured()) {
+    return NextResponse.json(
+      { error: 'GitHub App is not configured' },
+      { status: 503 }
+    )
+  }
+
   const supabase = createServiceClient()
 
   const { data: repositories, error: repoErr } = await supabase
     .from('repositories')
-    .select('id, full_name, user_id, last_synced_at')
+    .select('id, full_name, user_id, last_synced_at, installation_id')
 
   if (repoErr) {
     return NextResponse.json({ error: repoErr.message }, { status: 500 })
@@ -41,19 +48,17 @@ export async function GET(request: Request) {
   const results = []
 
   for (const repo of repositories) {
+    if (!repo.installation_id) {
+      results.push({
+        repo: repo.full_name,
+        status: 'skipped',
+        reason: 'needs_reinstall',
+      })
+      continue
+    }
+
     try {
-      const { data: githubAccount } = await supabase
-        .from('github_accounts')
-        .select('access_token')
-        .eq('user_id', repo.user_id)
-        .maybeSingle()
-
-      if (!githubAccount?.access_token) {
-        results.push({ repo: repo.full_name, status: 'skipped', reason: 'no token' })
-        continue
-      }
-
-      const octokit = createGitHubClient(githubAccount.access_token)
+      const octokit = await getInstallationOctokit(repo.installation_id)
       const counts = await syncRepositoryData(supabase, octokit, repo, {
         incremental: true,
       })

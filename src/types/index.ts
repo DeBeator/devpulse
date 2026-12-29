@@ -36,6 +36,7 @@ export interface HealthScore {
 
 export interface GitHubRepository {
   id: number
+  installation_id: number
   name: string
   full_name: string
   description: string | null

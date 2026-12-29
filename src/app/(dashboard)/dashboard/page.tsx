@@ -164,6 +164,24 @@ export default async function DashboardPage() {
         </Button>
       </div>
 
+      {/* Reinstall banner for legacy OAuth repositories */}
+      {repositories.some((r) => !r.installation_id) && (
+        <div className="rounded-lg border border-amber-500/40 bg-amber-500/5 p-4 flex items-center justify-between gap-4 flex-wrap">
+          <div className="flex items-start gap-3">
+            <AlertTriangle className="h-5 w-5 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+            <div>
+              <p className="text-sm font-medium">Reinstall to continue</p>
+              <p className="text-xs text-muted-foreground mt-0.5">
+                One or more repositories still use legacy OAuth tokens. Install the read-only GitHub App to resume syncing and scans.
+              </p>
+            </div>
+          </div>
+          <Button asChild size="sm">
+            <Link href="/repositories">Reinstall GitHub App</Link>
+          </Button>
+        </div>
+      )}
+
       {/* Aggregate stats */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
         <Card className="border-border/50">

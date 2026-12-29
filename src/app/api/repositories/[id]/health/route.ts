@@ -1,6 +1,5 @@
 import { createClient } from '@/lib/supabase/server'
-import { createGitHubClient } from '@/lib/github/client'
-import { getGitHubToken } from '@/lib/github/token'
+import { getInstallationOctokit, isGitHubAppConfigured } from '@/lib/github/app'
 import { checkHasReadme } from '@/lib/github/sync'
 import { calculateHealthScore } from '@/lib/health/scoring'
 import { NextRequest, NextResponse } from 'next/server'
@@ -13,7 +12,10 @@ export async function POST(
     const { id } = await params
     const supabase = await createClient()
 
-    const { data: { user }, error: userError } = await supabase.auth.getUser()
+    const {
+      data: { user },
+      error: userError,
+    } = await supabase.auth.getUser()
     if (userError || !user) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
@@ -29,7 +31,6 @@ export async function POST(
       return NextResponse.json({ error: 'Repository not found' }, { status: 404 })
     }
 
-    // Fetch all data for scoring in parallel
     const [
       commitsRes,
       prsRes,
@@ -74,23 +75,21 @@ export async function POST(
         .eq('status', 'open'),
     ])
 
-    // Check real README existence via GitHub API when credentials are available
     let hasReadme = Boolean(repository.has_readme)
-    try {
-      const accessToken = await getGitHubToken(user.id)
-      if (accessToken) {
+    if (repository.installation_id && isGitHubAppConfigured()) {
+      try {
         const [owner, repo] = repository.full_name.split('/')
         if (owner && repo) {
-          const octokit = createGitHubClient(accessToken)
+          const octokit = await getInstallationOctokit(repository.installation_id)
           hasReadme = await checkHasReadme(octokit, owner, repo)
           await supabase
             .from('repositories')
             .update({ has_readme: hasReadme })
             .eq('id', id)
         }
+      } catch {
+        // Keep stored value if GitHub API is unreachable
       }
-    } catch {
-      // Keep stored value if GitHub API is unreachable
     }
 
     const hasCompletedScan = Boolean(latestScanRes.data)
@@ -149,7 +148,10 @@ export async function GET(
     const { id } = await params
     const supabase = await createClient()
 
-    const { data: { user }, error: userError } = await supabase.auth.getUser()
+    const {
+      data: { user },
+      error: userError,
+    } = await supabase.auth.getUser()
     if (userError || !user) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }

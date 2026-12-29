@@ -1,92 +1,160 @@
 import { createClient } from '@/lib/supabase/server'
-import { createGitHubClient } from '@/lib/github/client'
-import { getGitHubToken } from '@/lib/github/token'
+import {
+  getInstallationOctokit,
+  isGitHubAppConfigured,
+  listInstallationRepositories,
+} from '@/lib/github/app'
 import { syncRepositoryData } from '@/lib/github/sync-service'
 import { NextRequest, NextResponse } from 'next/server'
 
 interface ConnectRepositoryBody {
-  github_id: number
-  name: string
-  full_name: string
-  description: string | null
-  private: boolean
-  html_url: string
-  default_branch: string
-  language: string | null
-  stargazers_count: number
-  forks_count: number
-  open_issues_count: number
+  repository_id: number
+  installation_id: number
 }
 
 export async function POST(request: NextRequest) {
   try {
     const supabase = await createClient()
 
-    const { data: { user }, error: userError } = await supabase.auth.getUser()
+    const {
+      data: { user },
+      error: userError,
+    } = await supabase.auth.getUser()
     if (userError || !user) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
 
-    const body: ConnectRepositoryBody = await request.json()
-
-    if (!body.github_id || !body.name || !body.full_name) {
+    if (!isGitHubAppConfigured()) {
       return NextResponse.json(
-        { error: 'Missing required fields' },
+        { error: 'GitHub App is not configured on the server.' },
+        { status: 503 }
+      )
+    }
+
+    const body = (await request.json()) as Partial<ConnectRepositoryBody>
+    const repositoryId = Number(body.repository_id)
+    const installationId = Number(body.installation_id)
+
+    if (
+      !Number.isInteger(repositoryId) ||
+      repositoryId <= 0 ||
+      !Number.isInteger(installationId) ||
+      installationId <= 0
+    ) {
+      return NextResponse.json(
+        { error: 'repository_id and installation_id are required integers' },
         { status: 400 }
+      )
+    }
+
+    // Verify on the server that this user owns/can access this installation
+    const { data: installation } = await supabase
+      .from('github_installations')
+      .select('installation_id, suspended')
+      .eq('user_id', user.id)
+      .eq('installation_id', installationId)
+      .maybeSingle()
+
+    if (!installation || installation.suspended) {
+      return NextResponse.json(
+        { error: 'You do not have access to this GitHub App installation.' },
+        { status: 403 }
+      )
+    }
+
+    // Verify repository is accessible under this installation and read authoritative details from GitHub
+    const accessibleRepos = await listInstallationRepositories(installationId)
+    const ghRepo = accessibleRepos.find((r) => r.id === repositoryId)
+
+    if (!ghRepo) {
+      return NextResponse.json(
+        { error: 'Repository is not accessible via this GitHub App installation.' },
+        { status: 403 }
       )
     }
 
     const { data: existing } = await supabase
       .from('repositories')
-      .select('id')
+      .select('id, installation_id')
       .eq('user_id', user.id)
-      .eq('github_id', body.github_id)
+      .eq('github_id', ghRepo.id)
       .maybeSingle()
 
+    let repository
     if (existing) {
-      return NextResponse.json(
-        { error: 'Repository already connected' },
-        { status: 409 }
-      )
-    }
+      // Allow re-linking a legacy OAuth repo to a GitHub App installation
+      if (!existing.installation_id) {
+        const { data: relinked, error: relinkErr } = await supabase
+          .from('repositories')
+          .update({
+            installation_id: installationId,
+            name: ghRepo.name,
+            full_name: ghRepo.full_name,
+            description: ghRepo.description,
+            private: ghRepo.private,
+            html_url: ghRepo.html_url,
+            default_branch: ghRepo.default_branch,
+            language: ghRepo.language,
+            stargazers_count: ghRepo.stargazers_count,
+            forks_count: ghRepo.forks_count,
+            open_issues_count: ghRepo.open_issues_count,
+            sync_status: 'pending',
+            sync_error: null,
+          })
+          .eq('id', existing.id)
+          .select()
+          .single()
 
-    const { data: repository, error: insertError } = await supabase
-      .from('repositories')
-      .insert({
-        user_id: user.id,
-        github_id: body.github_id,
-        name: body.name,
-        full_name: body.full_name,
-        description: body.description,
-        private: body.private,
-        html_url: body.html_url,
-        default_branch: body.default_branch,
-        language: body.language,
-        stargazers_count: body.stargazers_count,
-        forks_count: body.forks_count,
-        open_issues_count: body.open_issues_count,
-        sync_status: 'pending',
-      })
-      .select()
-      .single()
-
-    if (insertError || !repository) {
-      console.error('Failed to connect repository:', insertError)
-      return NextResponse.json(
-        { error: 'Failed to connect repository' },
-        { status: 500 }
-      )
-    }
-
-    // Auto-sync immediately after connecting
-    try {
-      const accessToken = await getGitHubToken(user.id)
-      if (accessToken) {
-        const octokit = createGitHubClient(accessToken)
-        await syncRepositoryData(supabase, octokit, repository)
+        if (relinkErr || !relinked) {
+          return NextResponse.json(
+            { error: 'Failed to relink repository' },
+            { status: 500 }
+          )
+        }
+        repository = relinked
+      } else {
+        return NextResponse.json(
+          { error: 'Repository already connected' },
+          { status: 409 }
+        )
       }
+    } else {
+      const { data: inserted, error: insertError } = await supabase
+        .from('repositories')
+        .insert({
+          user_id: user.id,
+          github_id: ghRepo.id,
+          installation_id: installationId,
+          name: ghRepo.name,
+          full_name: ghRepo.full_name,
+          description: ghRepo.description,
+          private: ghRepo.private,
+          html_url: ghRepo.html_url,
+          default_branch: ghRepo.default_branch,
+          language: ghRepo.language,
+          stargazers_count: ghRepo.stargazers_count,
+          forks_count: ghRepo.forks_count,
+          open_issues_count: ghRepo.open_issues_count,
+          sync_status: 'pending',
+        })
+        .select()
+        .single()
+
+      if (insertError || !inserted) {
+        console.error('Failed to connect repository:', insertError)
+        return NextResponse.json(
+          { error: 'Failed to connect repository' },
+          { status: 500 }
+        )
+      }
+      repository = inserted
+    }
+
+    try {
+      const octokit = await getInstallationOctokit(installationId)
+      await syncRepositoryData(supabase, octokit, repository)
     } catch (syncError) {
-      console.error('Auto-sync failed after connect:', syncError)
+      console.error('Initial sync failed after connect:', syncError)
     }
 
     const { data: updatedRepo } = await supabase
