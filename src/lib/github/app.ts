@@ -1,12 +1,58 @@
 import { Octokit } from '@octokit/rest'
 import { createAppAuth } from '@octokit/auth-app'
 
+/**
+ * Normalizes a GitHub App PEM private key from environment variables, handling:
+ * - surrounding single/double quotes
+ * - literal `\n` or `\r\n` escapes
+ * - base64-encoded PEM strings
+ * - single-line PEMs where newlines were replaced by spaces
+ */
+export function normalizePrivateKey(rawKey: string): string {
+  let key = rawKey.trim()
+
+  // Strip matching surrounding quotes
+  if (
+    (key.startsWith('"') && key.endsWith('"')) ||
+    (key.startsWith("'") && key.endsWith("'"))
+  ) {
+    key = key.slice(1, -1).trim()
+  }
+
+  key = key.replace(/\\r\\n/g, '\n').replace(/\\n/g, '\n').replace(/\r\n/g, '\n')
+
+  // Support base64-encoded PEM keys
+  if (!key.includes('-----BEGIN')) {
+    try {
+      const decoded = Buffer.from(key, 'base64').toString('utf-8')
+      if (decoded.includes('-----BEGIN')) {
+        key = decoded.replace(/\r\n/g, '\n')
+      }
+    } catch {
+      // leave as-is
+    }
+  }
+
+  // Reformat PEM body cleanly into 64-char lines (fixes single-line/space-separated pastes)
+  const pemMatch = key.match(
+    /(-----BEGIN [A-Z0-9 ]+-----)([\s\S]+?)(-----END [A-Z0-9 ]+-----)/
+  )
+  if (pemMatch) {
+    const [, header, body, footer] = pemMatch
+    const cleanBody = body.replace(/\s+/g, '')
+    const lines = cleanBody.match(/.{1,64}/g) ?? []
+    return `${header}\n${lines.join('\n')}\n${footer}\n`
+  }
+
+  return key
+}
+
 function getAppConfig() {
-  const appId = process.env.GITHUB_APP_ID
+  const appId = process.env.GITHUB_APP_ID?.trim()
   const rawKey = process.env.GITHUB_APP_PRIVATE_KEY
   if (!appId || !rawKey) return null
 
-  const privateKey = rawKey.replace(/\\n/g, '\n')
+  const privateKey = normalizePrivateKey(rawKey)
   return { appId, privateKey }
 }
 
