@@ -3,6 +3,7 @@
 import { useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Copy, Check, Link2, Trash2 } from 'lucide-react'
+import { formatUtcDate } from '@/lib/utils'
 
 interface ReportLink {
   id: string
@@ -91,7 +92,7 @@ export default function ClientReportPanel({
               <div className="min-w-0">
                 <p className="font-mono truncate">/report/{report.token.slice(0, 14)}…</p>
                 <p className="text-muted-foreground">
-                  Expires {new Date(report.expires_at).toLocaleDateString()}
+                  Expires {formatUtcDate(report.expires_at)}
                 </p>
               </div>
               <div className="flex items-center gap-2">

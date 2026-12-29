@@ -17,6 +17,7 @@ import AnimatedScore from '@/components/animated-score'
 import { TASK_SEVERITY_ORDER, type TaskSeverity } from '@/lib/tasks/builder'
 import { GITHUB_USER_TOKEN_COOKIE } from '@/lib/github/user-installations'
 import { enforceUserRepoAccess } from '@/lib/github/repo-access'
+import { formatUtcDateTime } from '@/lib/utils'
 
 
 
@@ -218,7 +219,7 @@ export default async function RepositoryDetailPage({ params }: Props) {
           )}
           <p className="text-xs text-muted-foreground mt-1">
             {repository.last_synced_at
-              ? `Last synced ${new Date(repository.last_synced_at).toLocaleString()}`
+              ? `Last synced ${formatUtcDateTime(repository.last_synced_at)}`
               : 'Not synced yet'}
           </p>
           {repository.sync_status === 'error' && repository.sync_error && (

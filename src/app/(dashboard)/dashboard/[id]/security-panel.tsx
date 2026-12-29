@@ -3,6 +3,7 @@
 import { useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Shield, ShieldAlert, ShieldCheck, RefreshCw, AlertTriangle } from 'lucide-react'
+import { formatUtcDateTime } from '@/lib/utils'
 
 interface Finding {
   id: string
@@ -171,7 +172,7 @@ export default function SecurityPanel({
         <p className="text-xs text-muted-foreground">
           Last scan:{' '}
           {lastScan.completed_at
-            ? new Date(lastScan.completed_at).toLocaleString()
+            ? formatUtcDateTime(lastScan.completed_at)
             : lastScan.status === 'failed'
               ? 'Failed'
               : 'In progress'}{' '}

@@ -1,4 +1,5 @@
 import type { ClientReportData } from '@/lib/demo/sample-data'
+import { formatUtcDate } from '@/lib/utils'
 
 function statusTextColor(score: number | null): string {
   if (score === null) return 'text-muted-foreground'
@@ -37,11 +38,11 @@ export default function ClientReportView({
         </div>
         <div className="text-right">
           <p className="text-xs text-muted-foreground">
-            Generated {new Date(report.generatedAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}
+            Generated {formatUtcDate(report.generatedAt)}
           </p>
           {report.expiresAt && (
             <p className="text-xs text-muted-foreground">
-              Link valid until {new Date(report.expiresAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}
+              Link valid until {formatUtcDate(report.expiresAt)}
             </p>
           )}
         </div>
