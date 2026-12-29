@@ -1,4 +1,5 @@
 import { createClient } from '@/lib/supabase/server'
+import { createServiceClient } from '@/lib/supabase/service'
 import { isGitHubAppConfigured } from '@/lib/github/app'
 import { enqueueJob } from '@/lib/jobs/queue'
 import { NextRequest, NextResponse } from 'next/server'
@@ -48,7 +49,8 @@ export async function POST(
       )
     }
 
-    const job = await enqueueJob(supabase, repository.id, 'sync')
+    const serviceClient = createServiceClient()
+    const job = await enqueueJob(serviceClient, repository.id, 'sync')
     return NextResponse.json(
       { queued: true, job_id: job.id, already_queued: job.alreadyQueued },
       { status: 202 }

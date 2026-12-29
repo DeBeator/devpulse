@@ -4,6 +4,7 @@
  */
 
 import { Octokit } from '@octokit/rest'
+import { scanContent } from 'vaultless/dist/scanner.js'
 
 export const SCAN_MAX_FILES = 250
 export const SCAN_MAX_FILE_BYTES = 200_000
@@ -46,20 +47,6 @@ export interface ScanResult {
   scan_mode: 'quick' | 'deep'
 }
 
-interface VaultlessExport {
-  scanContent?: (content: string, filename?: string) => Array<{
-    line: number
-    type: string
-    preview?: string
-  }>
-  scan?: (content: string, filename?: string) => Array<{
-    line: number
-    type: string
-    preview?: string
-  }>
-  default?: VaultlessExport
-}
-
 function getSeverity(type: string): 'critical' | 'high' | 'medium' | 'low' {
   const lower = type.toLowerCase()
   const critical = ['token', 'api_key', 'aws_key', 'openai_key', 'github_token', 'private_key']
@@ -95,54 +82,12 @@ function shouldSkipPath(filePath: string): boolean {
   return false
 }
 
-async function loadVaultlessScanner(): Promise<
-  (content: string, filename?: string) => Array<{ line: number; type: string }>
-> {
-  const pkgRoot = 'vaultless'
-  const pkgScanner = 'vaultless/dist/scanner.js'
-  let vaultless: VaultlessExport | undefined
-  try {
-    vaultless = (await import(/* webpackIgnore: true */ /* @vite-ignore */ pkgRoot)) as VaultlessExport
-  } catch {
-    // fallback below
-  }
-
-  let scanContent =
-    vaultless?.scanContent ??
-    vaultless?.default?.scanContent ??
-    vaultless?.scan ??
-    vaultless?.default?.scan ??
-    null
-
-  if (!scanContent) {
-    try {
-      const scannerModule = (await import(
-        /* webpackIgnore: true */ /* @vite-ignore */ pkgScanner
-      )) as VaultlessExport
-      scanContent =
-        scannerModule.scanContent ??
-        scannerModule.default?.scanContent ??
-        null
-    } catch {
-      // handled below
-    }
-  }
-
-  if (!scanContent) {
-    throw new Error('Vaultless scanner could not be loaded')
-  }
-
-  return scanContent
-}
-
 export async function scanRepository(
   octokit: Octokit,
   owner: string,
   repo: string,
   mode: 'quick' | 'deep' = 'quick'
 ): Promise<ScanResult> {
-  const scanContent = await loadVaultlessScanner()
-
   const { data: tree } = await octokit.git.getTree({
     owner,
     repo,

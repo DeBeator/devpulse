@@ -1,5 +1,6 @@
 import { createClient } from '@/lib/supabase/server'
 import { sanitizeRedirectPath } from '@/lib/auth/redirect'
+import { GITHUB_USER_TOKEN_COOKIE } from '@/lib/github/user-installations'
 import { NextRequest, NextResponse } from 'next/server'
 
 export async function GET(request: NextRequest) {
@@ -22,8 +23,7 @@ export async function GET(request: NextRequest) {
             : null
 
         if (githubId && !Number.isNaN(githubId)) {
-          // Do not store user OAuth access tokens; repository operations use
-          // short-lived GitHub App installation tokens generated on the server.
+          // Do not store user OAuth tokens in the database.
           await supabase.from('github_accounts').upsert(
             {
               user_id: user.id,
@@ -38,7 +38,25 @@ export async function GET(request: NextRequest) {
         }
       }
 
-      return NextResponse.redirect(`${origin}${next}`)
+      const response = NextResponse.redirect(`${origin}${next}`)
+
+      // Store the short-lived GitHub user token ONLY in an httpOnly cookie
+      // so installation callback and connect can verify GET /user/installations.
+      if (data.session.provider_token) {
+        response.cookies.set(
+          GITHUB_USER_TOKEN_COOKIE,
+          data.session.provider_token,
+          {
+            httpOnly: true,
+            secure: process.env.NODE_ENV === 'production',
+            sameSite: 'lax',
+            path: '/',
+            maxAge: 60 * 60, // 1 hour
+          }
+        )
+      }
+
+      return response
     }
   }
 

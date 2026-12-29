@@ -107,8 +107,9 @@ Branch: `build/v1` (not pushed to `main`, not deployed, production database unto
 ## 4. What was tested vs. could not be tested
 
 ### Verified in this run
-- **Migrations & RLS:** All 10 migrations (`001`–`010`) applied from scratch on an empty PostgreSQL 17 cluster via `./scripts/test-migrations.sh`, confirming zero migration errors and strict User A vs. User B RLS isolation.
-- **Static & build checks:** `npm run lint` (0 errors, 0 warnings), `npm run typecheck` (0 errors), `npm test` (6 test suites, 16 tests passed), and `npm run build` (clean production build).
+- **Verified in this run:**
+  - **Migrations, RLS & attack suite:** All 11 migrations (`001`–`011`) applied from scratch on an empty PostgreSQL 17 cluster via `./scripts/test-migrations.sh`, confirming zero migration errors, strict User A vs. User B RLS isolation, blocked browser/`anon` inserts & updates on server-managed tables, and blocked `anon`/`authenticated` execution of `claim_next_sync_job` (allowed for `service_role` only).
+  - **Static, unit tests & build trace:** `npm run lint` (0 errors, 0 warnings), `npm run typecheck` (0 errors), `npm test` (8 test suites, 20 tests passed including User B installation-hijack and Vaultless direct import tests), `npm run build` (clean build), and verified `node_modules/vaultless/dist/scanner.js` appears in `.next/server/app/api/jobs/worker/route.js.nft.json` and `.next/server/app/api/cron/sync/route.js.nft.json`.
 - **Production server boot:** Verified `npm run start -- -p 3000` boots cleanly with Next.js 16.3.0.
 
 ### Could not be tested locally (and why)
@@ -122,7 +123,8 @@ Branch: `build/v1` (not pushed to `main`, not deployed, production database unto
 
 ## 5. Decisions & known risks
 
-- **Vaultless package resolution (`src/lib/security/scanner.ts`):** `vaultless@1.0.3` omits a valid ESM/CJS `main`/`exports` entry, which caused Turbopack warnings and Vitest import errors. We preserved Vaultless (and FarukDev credit) via dynamic runtime import with fallback to `vaultless/dist/scanner.js`. Verify on Vercel serverless deployment that `vaultless` files are traced into the bundle (if Vercel's output file tracing strips `vaultless`, add `outputFileTracingIncludes` in `next.config.ts`).
-- **GitHub App installation ownership verification:** `/api/github/installations/callback` links the `installation_id` passed by GitHub to the currently signed-in DevPulse user after verifying the installation exists via App JWT. For stronger multi-tenant assurance on shared org installations, you can optionally cross-check `installation.account.login` against the user's `github_accounts.github_login` or verify user membership via a user-to-server token.
+- **Vaultless package tracing (`next.config.ts`, `src/lib/security/scanner.ts`):** Statically imported `vaultless/dist/scanner.js`, added `serverExternalPackages: ["vaultless"]`, and configured `outputFileTracingIncludes` for `/api/jobs/worker`, `/api/cron/sync`, and `/api/repositories/[id]/security/scan`. Verified `node_modules/vaultless/dist/scanner.js` is present in the Next.js `.nft.json` build traces.
+- **GitHub App installation ownership verification (`src/lib/github/user-installations.ts`):** Both `/api/github/installations/callback` and `/api/repositories/connect` now verify live via `GET /user/installations` using the signed-in user's short-lived GitHub token (stored only in an `httpOnly` cookie, never in the database) before allowing installation linkage or repository connect.
+- **Server-only DB writes & RPC lockdown (`supabase/migrations/011_lockdown_server_writes_and_rpc.sql`):** Browser `INSERT`/`UPDATE`/`DELETE` policies are revoked on `github_installations`, `repositories`, `sync_jobs`, synced data tables, scan/finding tables, `health_scores`, and `insights`; all server routes verify ownership and write via `service_role`. `claim_next_sync_job` execute permission is revoked from `PUBLIC`, `anon`, and `authenticated` and granted to `service_role` only.
 - **Vercel Hobby cron cadence:** Because Vercel Hobby limits `vercel.json` crons to once daily, we kept only `/api/cron/sync` in `vercel.json` so deployments won't be rejected on Hobby. Set up a 1–5 minute trigger for `/api/jobs/worker` before onboarding users.
 - **Draft legal pages:** `/privacy` and `/terms` are accurate drafts based on the codebase and are clearly labelled as drafts for your review.

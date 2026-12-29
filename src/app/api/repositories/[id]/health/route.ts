@@ -1,4 +1,5 @@
 import { createClient } from '@/lib/supabase/server'
+import { createServiceClient } from '@/lib/supabase/service'
 import { getInstallationOctokit, isGitHubAppConfigured } from '@/lib/github/app'
 import { checkHasReadme } from '@/lib/github/sync'
 import { calculateHealthScore } from '@/lib/health/scoring'
@@ -75,6 +76,8 @@ export async function POST(
         .eq('status', 'open'),
     ])
 
+    const serviceClient = createServiceClient()
+
     let hasReadme = Boolean(repository.has_readme)
     if (repository.installation_id && isGitHubAppConfigured()) {
       try {
@@ -82,7 +85,7 @@ export async function POST(
         if (owner && repo) {
           const octokit = await getInstallationOctokit(repository.installation_id)
           hasReadme = await checkHasReadme(octokit, owner, repo)
-          await supabase
+          await serviceClient
             .from('repositories')
             .update({ has_readme: hasReadme })
             .eq('id', id)
@@ -105,7 +108,7 @@ export async function POST(
       securityFindings,
     })
 
-    const { data: healthScore, error: insertError } = await supabase
+    const { data: healthScore, error: insertError } = await serviceClient
       .from('health_scores')
       .insert({
         repository_id: id,

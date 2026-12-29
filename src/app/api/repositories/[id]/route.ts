@@ -1,4 +1,5 @@
 import { createClient } from '@/lib/supabase/server'
+import { createServiceClient } from '@/lib/supabase/service'
 import { NextRequest, NextResponse } from 'next/server'
 
 export async function DELETE(
@@ -31,7 +32,8 @@ export async function DELETE(
     // Deleting the repository cascades to commits, PRs, issues, releases, contributors,
     // health_scores, insights, security_scans, security_findings, sync_jobs,
     // webhook_events, fix_tasks, and client_reports.
-    const { error: deleteErr } = await supabase
+    const serviceClient = createServiceClient()
+    const { error: deleteErr } = await serviceClient
       .from('repositories')
       .delete()
       .eq('id', id)

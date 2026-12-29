@@ -1,8 +1,13 @@
 import { createClient } from '@/lib/supabase/server'
+import { createServiceClient } from '@/lib/supabase/service'
 import {
   isGitHubAppConfigured,
   listInstallationRepositories,
 } from '@/lib/github/app'
+import {
+  getGitHubUserToken,
+  verifyUserCanAccessInstallation,
+} from '@/lib/github/user-installations'
 import { enqueueJob } from '@/lib/jobs/queue'
 import { NextRequest, NextResponse } from 'next/server'
 
@@ -46,17 +51,31 @@ export async function POST(request: NextRequest) {
       )
     }
 
-    // Verify on the server that this user owns/can access this installation
-    const { data: installation } = await supabase
-      .from('github_installations')
-      .select('installation_id, suspended')
-      .eq('user_id', user.id)
-      .eq('installation_id', installationId)
-      .maybeSingle()
+    // Re-check live with GitHub GET /user/installations using the user's GitHub token
+    const {
+      data: { session },
+    } = await supabase.auth.getSession()
+    const userToken = getGitHubUserToken(request, session?.provider_token)
 
-    if (!installation || installation.suspended) {
+    if (!userToken) {
       return NextResponse.json(
-        { error: 'You do not have access to this GitHub App installation.' },
+        {
+          error:
+            'GitHub session token expired. Please sign in with GitHub again to verify installation access.',
+          reauth_required: true,
+        },
+        { status: 401 }
+      )
+    }
+
+    const verifiedInstallation = await verifyUserCanAccessInstallation(
+      userToken,
+      installationId
+    )
+
+    if (!verifiedInstallation || verifiedInstallation.suspended) {
+      return NextResponse.json(
+        { error: 'Your GitHub account does not have access to this installation.' },
         { status: 403 }
       )
     }
@@ -72,7 +91,21 @@ export async function POST(request: NextRequest) {
       )
     }
 
-    const { data: existing } = await supabase
+    // Perform writes using service role after verifying user identity & GitHub access
+    const serviceClient = createServiceClient()
+
+    await serviceClient.from('github_installations').upsert(
+      {
+        user_id: user.id,
+        installation_id: verifiedInstallation.id,
+        account_login: verifiedInstallation.account_login,
+        account_type: verifiedInstallation.account_type,
+        suspended: verifiedInstallation.suspended,
+      },
+      { onConflict: 'user_id,installation_id' }
+    )
+
+    const { data: existing } = await serviceClient
       .from('repositories')
       .select('id, installation_id')
       .eq('user_id', user.id)
@@ -81,9 +114,8 @@ export async function POST(request: NextRequest) {
 
     let repository
     if (existing) {
-      // Allow re-linking a legacy OAuth repo to a GitHub App installation
       if (!existing.installation_id) {
-        const { data: relinked, error: relinkErr } = await supabase
+        const { data: relinked, error: relinkErr } = await serviceClient
           .from('repositories')
           .update({
             installation_id: installationId,
@@ -101,6 +133,7 @@ export async function POST(request: NextRequest) {
             sync_error: null,
           })
           .eq('id', existing.id)
+          .eq('user_id', user.id)
           .select()
           .single()
 
@@ -118,7 +151,7 @@ export async function POST(request: NextRequest) {
         )
       }
     } else {
-      const { data: inserted, error: insertError } = await supabase
+      const { data: inserted, error: insertError } = await serviceClient
         .from('repositories')
         .insert({
           user_id: user.id,
@@ -149,15 +182,14 @@ export async function POST(request: NextRequest) {
       repository = inserted
     }
 
-    // Enqueue initial sync + security scan jobs so connect returns quickly
     try {
-      await enqueueJob(supabase, repository.id, 'sync')
-      await enqueueJob(supabase, repository.id, 'scan')
+      await enqueueJob(serviceClient, repository.id, 'sync')
+      await enqueueJob(serviceClient, repository.id, 'scan')
     } catch (queueError) {
       console.error('Failed to enqueue initial jobs after connect:', queueError)
     }
 
-    const { data: updatedRepo } = await supabase
+    const { data: updatedRepo } = await serviceClient
       .from('repositories')
       .select('*')
       .eq('id', repository.id)
