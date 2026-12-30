@@ -2,8 +2,10 @@
 
 import { useState } from 'react'
 import Link from 'next/link'
+import { AnimatePresence, motion } from 'framer-motion'
 import { DEMO_REPOSITORIES } from '@/lib/demo/sample-data'
 import FixList from '@/components/fix-list'
+import { EDITORIAL_EASE } from './motion-primitives'
 
 export default function HeroWorkspacePreview() {
   const [repoIndex, setRepoIndex] = useState(0)
@@ -19,8 +21,14 @@ export default function HeroWorkspacePreview() {
   const delta = repo.overall - repo.previousOverall
 
   return (
-    <div className="relative mx-auto max-w-5xl">
-      {/* Elevated application frame (Quotient-inspired) */}
+    <motion.div
+      initial={{ opacity: 0, y: 28, scale: 0.985 }}
+      whileInView={{ opacity: 1, y: 0, scale: 1 }}
+      viewport={{ once: true, amount: 0.12 }}
+      transition={{ duration: 0.7, ease: EDITORIAL_EASE }}
+      className="relative mx-auto max-w-5xl"
+    >
+      {/* Elevated application frame */}
       <div className="rounded-xl border border-[#2C1E18]/15 dark:border-[#F5ECE2]/15 bg-[#FCF8F3] dark:bg-[#191412] shadow-[0_24px_60px_-24px_rgba(44,30,24,0.28)] overflow-hidden">
         {/* Top bar */}
         <div className="flex flex-wrap items-center justify-between gap-3 px-4 sm:px-6 py-3 border-b border-[#2C1E18]/10 dark:border-[#F5ECE2]/10 bg-[#FBF4EC] dark:bg-[#1E1815]">
@@ -30,9 +38,18 @@ export default function HeroWorkspacePreview() {
               <span className="h-2.5 w-2.5 rounded-full bg-[#E5D21A]" />
               <span className="h-2.5 w-2.5 rounded-full bg-[#117A37]" />
             </div>
-            <span className="text-xs font-mono text-[#6B574C] dark:text-[#B5A497] truncate">
-              devpulse / {repo.full_name}
-            </span>
+            <AnimatePresence mode="wait">
+              <motion.span
+                key={repo.full_name}
+                initial={{ opacity: 0, y: 4 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -4 }}
+                transition={{ duration: 0.2, ease: EDITORIAL_EASE }}
+                className="text-xs font-mono text-[#6B574C] dark:text-[#B5A497] truncate"
+              >
+                devpulse / {repo.full_name}
+              </motion.span>
+            </AnimatePresence>
           </div>
 
           <div className="flex items-center gap-2">
@@ -71,31 +88,37 @@ export default function HeroWorkspacePreview() {
                     role="tab"
                     aria-selected={active}
                     onClick={() => setRepoIndex(idx)}
-                    className={`w-full text-left px-3 py-2.5 border transition-colors ${
-                      active
-                        ? 'border-[#2C1E18] dark:border-[#F5ECE2] bg-[#FFFDF9] dark:bg-[#221B18]'
-                        : 'border-transparent hover:border-[#2C1E18]/20 dark:hover:border-[#F5ECE2]/20 hover:bg-[#FFFDF9]/60 dark:hover:bg-[#221B18]/60'
-                    }`}
+                    className="relative w-full text-left px-3 py-2.5 transition-colors"
                   >
-                    <div className="flex items-baseline justify-between gap-2">
-                      <span className="text-xs font-medium text-[#2C1E18] dark:text-[#F5ECE2] truncate">
-                        {item.client}
-                      </span>
-                      <span className="text-sm font-mono font-semibold tabular-nums text-[#2C1E18] dark:text-[#F5ECE2]">
-                        {item.overall}
-                      </span>
-                    </div>
-                    <p className="text-[11px] font-mono text-[#6B574C] dark:text-[#B5A497] truncate mt-0.5">
-                      {item.full_name}
-                    </p>
-                    <div className="mt-1.5 flex items-center gap-2 text-[11px] text-[#6B574C] dark:text-[#B5A497]">
-                      <span>{item.tasks.length} open fixes</span>
-                      <span>·</span>
-                      <span>
-                        {item.categories.security === null
-                          ? 'Not scanned'
-                          : `Security ${item.categories.security}`}
-                      </span>
+                    {active && (
+                      <motion.span
+                        layoutId="workspace-active-repo"
+                        transition={{ type: 'spring', stiffness: 420, damping: 34 }}
+                        aria-hidden="true"
+                        className="absolute inset-0 border border-[#2C1E18] dark:border-[#F5ECE2] bg-[#FFFDF9] dark:bg-[#221B18]"
+                      />
+                    )}
+                    <div className="relative z-10">
+                      <div className="flex items-baseline justify-between gap-2">
+                        <span className="text-xs font-medium text-[#2C1E18] dark:text-[#F5ECE2] truncate">
+                          {item.client}
+                        </span>
+                        <span className="text-sm font-mono font-semibold tabular-nums text-[#2C1E18] dark:text-[#F5ECE2]">
+                          {item.overall}
+                        </span>
+                      </div>
+                      <p className="text-[11px] font-mono text-[#6B574C] dark:text-[#B5A497] truncate mt-0.5">
+                        {item.full_name}
+                      </p>
+                      <div className="mt-1.5 flex items-center gap-2 text-[11px] text-[#6B574C] dark:text-[#B5A497]">
+                        <span>{item.tasks.length} open fixes</span>
+                        <span>·</span>
+                        <span>
+                          {item.categories.security === null
+                            ? 'Not scanned'
+                            : `Security ${item.categories.security}`}
+                        </span>
+                      </div>
                     </div>
                   </button>
                 )
@@ -112,17 +135,28 @@ export default function HeroWorkspacePreview() {
                   {delta >= 0 ? `+${delta}` : delta} vs last week
                 </span>
               </div>
-              <div className="flex items-baseline gap-1.5">
-                <span className={`font-serif text-4xl font-normal tabular-nums ${scoreTone}`}>
-                  {repo.overall}
-                </span>
-                <span className="text-xs text-[#6B574C] dark:text-[#B5A497]">/ 100</span>
-              </div>
-              {repo.categories.security === null && (
-                <p className="text-[11px] leading-relaxed text-[#6B574C] dark:text-[#B5A497] bg-[#E9D9C9]/50 dark:bg-[#261E1A] px-2.5 py-2 border-l-2 border-[#E9673B]">
-                  No completed Vaultless scan yet. Security shows &ldquo;Not scanned&rdquo; and the other 6 categories are reweighted to 100%.
-                </p>
-              )}
+              <AnimatePresence mode="wait">
+                <motion.div
+                  key={repo.id}
+                  initial={{ opacity: 0, y: 6 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -6 }}
+                  transition={{ duration: 0.22, ease: EDITORIAL_EASE }}
+                  className="space-y-2"
+                >
+                  <div className="flex items-baseline gap-1.5">
+                    <span className={`font-serif text-4xl font-normal tabular-nums ${scoreTone}`}>
+                      {repo.overall}
+                    </span>
+                    <span className="text-xs text-[#6B574C] dark:text-[#B5A497]">/ 100</span>
+                  </div>
+                  {repo.categories.security === null && (
+                    <p className="text-[11px] leading-relaxed text-[#6B574C] dark:text-[#B5A497] bg-[#E9D9C9]/50 dark:bg-[#261E1A] px-2.5 py-2 border-l-2 border-[#E9673B]">
+                      No completed Vaultless scan yet. Security shows &ldquo;Not scanned&rdquo; and the other 6 categories are reweighted to 100%.
+                    </p>
+                  )}
+                </motion.div>
+              </AnimatePresence>
             </div>
           </div>
 
@@ -142,15 +176,24 @@ export default function HeroWorkspacePreview() {
               </span>
             </div>
 
-            <FixList
-              key={repo.id}
-              tasks={repo.tasks}
-              interactiveSelection
-              readOnly
-            />
+            <AnimatePresence mode="wait">
+              <motion.div
+                key={repo.id}
+                initial={{ opacity: 0, y: 10 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -8 }}
+                transition={{ duration: 0.26, ease: EDITORIAL_EASE }}
+              >
+                <FixList
+                  tasks={repo.tasks}
+                  interactiveSelection
+                  readOnly
+                />
+              </motion.div>
+            </AnimatePresence>
           </div>
         </div>
       </div>
-    </div>
+    </motion.div>
   )
 }
