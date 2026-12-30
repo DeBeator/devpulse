@@ -61,7 +61,7 @@ export default function LandingPage() {
 
         {/* Sticky editorial header */}
         <header className="sticky top-0 z-40 bg-[#FFF4E8]/95 dark:bg-[#171210]/95 backdrop-blur-sm border-b border-[#2C1E18]/15 dark:border-[#F5ECE2]/15">
-          <div className="max-w-6xl mx-auto px-6 h-16 flex items-center justify-between gap-4">
+          <div className="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
             <div className="flex items-center gap-8">
               <Link
                 href="/"
@@ -115,29 +115,29 @@ export default function LandingPage() {
 
         <main>
           {/* 1. Centered Editorial Hero */}
-          <section className="bg-[#FFF4E8] dark:bg-[#171210] paper-grain pt-14 pb-16 md:pt-20 md:pb-20">
-            <div className="max-w-5xl mx-auto px-6 text-center">
+          <section className="bg-[#FFF4E8] dark:bg-[#171210] paper-grain pt-10 pb-14 md:pt-20 md:pb-20">
+            <div className="max-w-5xl mx-auto px-4 sm:px-6 text-center">
               <HeroFadeUp delay={0.04} y={22}>
-                <h1 className="font-serif text-[2.65rem] sm:text-6xl md:text-[5rem] font-light tracking-[-0.035em] leading-[1.03] text-[#2C1E18] dark:text-[#F5ECE2]">
-                  <span className="inline-flex items-center justify-center flex-wrap gap-x-3 gap-y-1">
+                <h1 className="font-serif text-[2.25rem] sm:text-6xl md:text-[5rem] font-light tracking-[-0.035em] leading-[1.06] sm:leading-[1.03] text-[#2C1E18] dark:text-[#F5ECE2]">
+                  <span className="inline-flex items-center justify-center flex-wrap gap-x-2 sm:gap-x-3 gap-y-1">
                     <span>Know</span>
                     <HeroStampPop delay={0.18} rotate={-6}>
-                      <NotebookStamp className="w-9 h-10 sm:w-12 sm:h-14 -my-1" />
+                      <NotebookStamp className="w-7 h-8 sm:w-12 sm:h-14 -my-1" />
                     </HeroStampPop>
                     <span>what to fix</span>
                     <HeroStampPop delay={0.28} rotate={6}>
-                      <ScanShieldStamp className="w-10 h-9 sm:w-14 sm:h-12 -my-1" />
+                      <ScanShieldStamp className="w-8 h-7 sm:w-14 sm:h-12 -my-1" />
                     </HeroStampPop>
                   </span>
                   <br />
-                  <span className="inline-flex items-center justify-center flex-wrap gap-x-3 gap-y-1">
+                  <span className="inline-flex items-center justify-center flex-wrap gap-x-2 sm:gap-x-3 gap-y-1">
                     <span>in every client</span>
                     <HeroStampPop delay={0.38} rotate={-5}>
-                      <ChecklistStamp className="w-9 h-9 sm:w-12 sm:h-12 -my-1" />
+                      <ChecklistStamp className="w-7 h-7 sm:w-12 sm:h-12 -my-1" />
                     </HeroStampPop>
                     <span>repo.</span>
                     <HeroStampPop delay={0.48} rotate={6}>
-                      <ScoreGaugeStamp className="w-9 h-9 sm:w-12 sm:h-12 -my-1" />
+                      <ScoreGaugeStamp className="w-7 h-7 sm:w-12 sm:h-12 -my-1" />
                     </HeroStampPop>
                   </span>
                 </h1>

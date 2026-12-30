@@ -78,7 +78,7 @@ export default function HeroWorkspacePreview() {
               </span>
             </div>
 
-            <div className="space-y-1.5" role="tablist" aria-label="Sample repositories">
+            <div className="grid grid-cols-1 sm:grid-cols-3 lg:grid-cols-1 gap-1.5" role="tablist" aria-label="Sample repositories">
               {DEMO_REPOSITORIES.map((item, idx) => {
                 const active = idx === repoIndex
                 return (

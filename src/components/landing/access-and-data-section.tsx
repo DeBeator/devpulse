@@ -20,7 +20,7 @@ export default function AccessAndDataSection() {
         </EditorialReveal>
 
         {/* Tactile offset-shadow editorial cards */}
-        <div className="grid md:grid-cols-3 gap-8">
+        <div className="grid md:grid-cols-3 gap-8 pl-2.5 md:pl-0">
           <OffsetPrintCard accentColor="#E9673B" delay={0}>
             <div className="space-y-3">
               <span className="text-xs font-mono text-[#B5421B] dark:text-[#F39675]">
