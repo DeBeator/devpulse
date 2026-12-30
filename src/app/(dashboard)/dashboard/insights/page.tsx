@@ -1,7 +1,8 @@
 import { createClient } from '@/lib/supabase/server'
 import { redirect } from 'next/navigation'
 import Link from 'next/link'
-import { AlertCircle, AlertTriangle, Info, CheckCircle, Lightbulb } from 'lucide-react'
+import { ArrowRight, Lightbulb, Plus } from 'lucide-react'
+import { AppStatePanel, SeverityBadge } from '@/components/app/status-badge'
 
 export default async function GlobalInsightsPage() {
   const supabase = await createClient()
@@ -18,9 +19,21 @@ export default async function GlobalInsightsPage() {
 
   if (repoIds.length === 0) {
     return (
-      <div className="flex flex-col items-center justify-center h-64 gap-4">
-        <Lightbulb className="h-10 w-10 text-muted-foreground" />
-        <h2 className="text-lg font-semibold">No repositories connected</h2>
+      <div className="py-12 max-w-xl mx-auto">
+        <AppStatePanel
+          icon={<Lightbulb className="h-5 w-5 text-muted-foreground" aria-hidden="true" />}
+          title="No repositories connected"
+          description="Connect a repository first to generate maintenance insights."
+          action={
+            <Link
+              href="/repositories"
+              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium bg-primary text-primary-foreground hover:opacity-90 transition-opacity"
+            >
+              <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+              Connect repository
+            </Link>
+          }
+        />
       </div>
     )
   }
@@ -43,88 +56,96 @@ export default async function GlobalInsightsPage() {
   const good = allInsights.filter((i) => i.severity === 'good')
   const ordered = [...critical, ...warnings, ...info, ...good]
 
-  function SeverityIcon({ severity }: { severity: string }) {
-    if (severity === 'critical')
-      return <AlertCircle className="h-4 w-4 text-red-500 shrink-0" />
-    if (severity === 'warning')
-      return <AlertTriangle className="h-4 w-4 text-yellow-500 shrink-0" />
-    if (severity === 'good')
-      return <CheckCircle className="h-4 w-4 text-green-500 shrink-0" />
-    return <Info className="h-4 w-4 text-blue-500 shrink-0" />
-  }
-
   return (
-    <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-semibold">Insights</h1>
-        <p className="text-muted-foreground mt-1">
+    <div className="space-y-8">
+      <div className="pb-5 border-b border-border">
+        <h1 className="font-serif text-3xl sm:text-4xl font-light tracking-[-0.02em]">
+          Insights
+        </h1>
+        <p className="text-sm text-muted-foreground mt-1">
           {allInsights.length > 0
             ? `${allInsights.length} active insight${allInsights.length !== 1 ? 's' : ''} across your repositories.`
-            : 'No active insights. Generate insights from a repository detail page.'}
+            : 'No active insights yet.'}
         </p>
       </div>
 
-      {/* Summary badges */}
+      {/* Summary strip */}
       {allInsights.length > 0 && (
-        <div className="flex items-center gap-2 flex-wrap">
-          {critical.length > 0 && (
-            <span className="inline-flex items-center px-2 py-1 rounded text-xs font-medium bg-red-500/10 text-red-500 border border-red-500/20">
-              {critical.length} critical
-            </span>
-          )}
-          {warnings.length > 0 && (
-            <span className="inline-flex items-center px-2 py-1 rounded text-xs font-medium bg-yellow-500/10 text-yellow-500 border border-yellow-500/20">
-              {warnings.length} warning{warnings.length > 1 ? 's' : ''}
-            </span>
-          )}
-          {info.length > 0 && (
-            <span className="inline-flex items-center px-2 py-1 rounded text-xs font-medium bg-blue-500/10 text-blue-500 border border-blue-500/20">
-              {info.length} info
-            </span>
-          )}
-          {good.length > 0 && (
-            <span className="inline-flex items-center px-2 py-1 rounded text-xs font-medium bg-green-500/10 text-green-500 border border-green-500/20">
-              {good.length} good
-            </span>
-          )}
+        <div className="grid grid-cols-2 sm:grid-cols-4 border-t border-b border-border divide-y sm:divide-y-0 sm:divide-x divide-border bg-card">
+          <div className="p-4">
+            <p className="text-[11px] font-mono text-muted-foreground">Critical</p>
+            <p className={`font-serif text-3xl font-normal tabular-nums mt-1 ${critical.length > 0 ? 'text-status-danger' : 'text-muted-foreground'}`}>
+              {critical.length}
+            </p>
+          </div>
+          <div className="p-4">
+            <p className="text-[11px] font-mono text-muted-foreground">Warnings</p>
+            <p className={`font-serif text-3xl font-normal tabular-nums mt-1 ${warnings.length > 0 ? 'text-status-warn' : 'text-muted-foreground'}`}>
+              {warnings.length}
+            </p>
+          </div>
+          <div className="p-4">
+            <p className="text-[11px] font-mono text-muted-foreground">Info</p>
+            <p className="font-serif text-3xl font-normal tabular-nums mt-1 text-status-info">
+              {info.length}
+            </p>
+          </div>
+          <div className="p-4">
+            <p className="text-[11px] font-mono text-muted-foreground">Healthy</p>
+            <p className="font-serif text-3xl font-normal tabular-nums mt-1 text-status-good">
+              {good.length}
+            </p>
+          </div>
         </div>
       )}
 
-      {/* Insights list */}
       {ordered.length === 0 ? (
-        <div className="flex flex-col items-center justify-center py-16 gap-3">
-          <Lightbulb className="h-12 w-12 text-muted-foreground" />
-          <p className="text-sm text-muted-foreground">
-            No active insights. Go to a repository detail page and click Generate Insights.
-          </p>
-        </div>
-      ) : (
-        <div className="space-y-3">
-          {ordered.map((insight, i) => (
+        <AppStatePanel
+          icon={<Lightbulb className="h-4 w-4 text-muted-foreground" aria-hidden="true" />}
+          title="No active insights"
+          description="Open any connected repository and click Generate Insights in its Insights tab."
+          action={
             <Link
-              key={insight.id ?? i}
-              href={`/dashboard/${insight.repository_id}`}
-              className="flex items-start gap-3 p-4 rounded-lg border bg-card hover:border-primary/50 transition-colors block"
+              href="/dashboard"
+              className="px-3.5 py-2 text-xs font-medium bg-primary text-primary-foreground hover:opacity-90 transition-opacity"
             >
-              <SeverityIcon severity={insight.severity} />
-              <div className="space-y-1 min-w-0 flex-1">
-                <div className="flex items-center gap-2 flex-wrap">
-                  <p className="text-sm font-medium">{insight.title}</p>
-                  <span className="text-xs text-muted-foreground">
-                    · {repoMap.get(insight.repository_id) ?? 'Unknown'}
-                  </span>
-                </div>
-                <p className="text-xs text-muted-foreground">
-                  {insight.description}
-                </p>
-                <p className="text-xs text-muted-foreground">
-                  <span className="font-medium">Recommendation:</span>{' '}
-                  {insight.recommendation}
-                </p>
-              </div>
+              Go to Overview
             </Link>
+          }
+        />
+      ) : (
+        <ul className="border-t border-b border-border divide-y divide-border bg-card">
+          {ordered.map((insight, i) => (
+            <li key={insight.id ?? i}>
+              <Link
+                href={`/dashboard/${insight.repository_id}?tab=insights`}
+                className="p-4 flex flex-col sm:flex-row sm:items-start justify-between gap-3 hover:bg-accent/40 transition-colors"
+              >
+                <div className="space-y-1.5 min-w-0 flex-1">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <SeverityBadge severity={insight.severity} />
+                    <span className="text-xs font-mono text-muted-foreground">
+                      {repoMap.get(insight.repository_id) ?? 'Unknown'}
+                    </span>
+                  </div>
+                  <p className="text-sm font-medium text-foreground">
+                    {insight.title}
+                  </p>
+                  <p className="text-xs text-muted-foreground leading-relaxed">
+                    {insight.description}
+                  </p>
+                  <p className="text-xs text-foreground/90 leading-relaxed">
+                    <span className="font-mono text-[11px] text-muted-foreground">
+                      Next step:{' '}
+                    </span>
+                    {insight.recommendation}
+                  </p>
+                </div>
+                <ArrowRight className="h-4 w-4 text-muted-foreground shrink-0 mt-1" aria-hidden="true" />
+              </Link>
+            </li>
           ))}
-        </div>
+        </ul>
       )}
     </div>
   )

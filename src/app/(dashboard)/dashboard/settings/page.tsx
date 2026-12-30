@@ -2,8 +2,8 @@
 
 import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
-import { Button } from '@/components/ui/button'
+import { AlertCircle, AlertTriangle } from 'lucide-react'
+import { AppStatePanel } from '@/components/app/status-badge'
 
 export default function SettingsPage() {
   const [digestEnabled, setDigestEnabled] = useState(false)
@@ -66,113 +66,131 @@ export default function SettingsPage() {
   }
 
   return (
-    <div className="space-y-6 max-w-2xl">
-      <div>
-        <h1 className="text-2xl font-semibold">Settings</h1>
+    <div className="space-y-8 max-w-2xl">
+      <div className="pb-5 border-b border-border">
+        <h1 className="font-serif text-3xl sm:text-4xl font-light tracking-[-0.02em]">
+          Settings
+        </h1>
         <p className="text-sm text-muted-foreground mt-1">
           Manage your weekly email digest and account data.
         </p>
       </div>
 
       {error && (
-        <div className="rounded-md border border-destructive/40 bg-destructive/5 p-3 text-xs text-destructive">
-          {error}
-        </div>
+        <AppStatePanel
+          tone="danger"
+          icon={<AlertCircle className="h-4 w-4 text-status-danger" aria-hidden="true" />}
+          title="Could not save change"
+          description={error}
+        />
       )}
 
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-sm">Weekly email digest</CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-3">
+      {/* Weekly email digest */}
+      <section className="border border-border bg-card p-5 sm:p-6 space-y-4">
+        <div className="space-y-1">
+          <h2 className="font-serif text-xl font-normal">Weekly email digest</h2>
           <p className="text-xs text-muted-foreground leading-relaxed">
             Receive a weekly summary of repository health scores and open fix tasks at{' '}
             <span className="font-mono text-foreground">{email || 'your account email'}</span>.
             Every email includes a one-click unsubscribe link.
           </p>
-          {!emailConfigured && (
-            <p className="text-xs text-amber-600 dark:text-amber-400">
-              Email delivery is not configured on this server (RESEND_API_KEY is unset). Your preference will still be saved.
-            </p>
-          )}
-          <div className="flex items-center justify-between pt-1">
-            <span className="text-sm font-medium">
-              {loading
-                ? 'Loading...'
-                : digestEnabled
-                  ? 'Subscribed to weekly digest'
-                  : 'Not subscribed'}
-            </span>
-            <Button
-              size="sm"
-              variant={digestEnabled ? 'outline' : 'default'}
-              disabled={loading || savingDigest}
-              onClick={toggleDigest}
-            >
-              {savingDigest
-                ? 'Saving...'
-                : digestEnabled
-                  ? 'Turn off'
-                  : 'Enable weekly digest'}
-            </Button>
-          </div>
-        </CardContent>
-      </Card>
+        </div>
 
-      <Card className="border-destructive/40">
-        <CardHeader>
-          <CardTitle className="text-sm text-destructive">Delete account</CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-3">
+        {!emailConfigured && (
+          <div className="border border-status-warn-border bg-status-warn-bg p-3 text-xs text-status-warn flex items-start gap-2">
+            <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" aria-hidden="true" />
+            <span>
+              Email delivery is not configured on this server (RESEND_API_KEY is unset). Your preference is still saved.
+            </span>
+          </div>
+        )}
+
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-3 border-t border-border">
+          <span className="text-sm font-medium">
+            {loading
+              ? 'Loading preference…'
+              : digestEnabled
+                ? 'Subscribed to weekly digest'
+                : 'Not subscribed'}
+          </span>
+          <button
+            type="button"
+            disabled={loading || savingDigest}
+            onClick={toggleDigest}
+            className={`px-3.5 py-2 text-xs font-medium transition-colors disabled:opacity-50 self-start sm:self-auto ${
+              digestEnabled
+                ? 'border border-border bg-background text-foreground hover:bg-accent/70'
+                : 'bg-primary text-primary-foreground hover:opacity-90'
+            }`}
+          >
+            {savingDigest
+              ? 'Saving…'
+              : digestEnabled
+                ? 'Turn off'
+                : 'Enable weekly digest'}
+          </button>
+        </div>
+      </section>
+
+      {/* Delete account */}
+      <section className="border border-status-danger-border bg-card p-5 sm:p-6 space-y-4">
+        <div className="space-y-1">
+          <h2 className="font-serif text-xl font-normal text-status-danger">
+            Delete account
+          </h2>
           <p className="text-xs text-muted-foreground leading-relaxed">
             Permanently deletes your DevPulse profile, GitHub App links, all connected repositories, synced metrics, security findings, fix tasks, and shared client reports. This cannot be undone.
           </p>
+        </div>
 
-          {!confirmDelete ? (
-            <Button
-              size="sm"
-              variant="destructive"
-              onClick={() => setConfirmDelete(true)}
+        {!confirmDelete ? (
+          <button
+            type="button"
+            onClick={() => setConfirmDelete(true)}
+            className="px-3.5 py-2 text-xs font-medium border border-status-danger-border text-status-danger bg-background hover:bg-status-danger-bg transition-colors"
+          >
+            Delete my account and data
+          </button>
+        ) : (
+          <div className="space-y-3 border-t border-border pt-4">
+            <label
+              htmlFor="delete-confirm"
+              className="block text-xs text-muted-foreground"
             >
-              Delete my account and data
-            </Button>
-          ) : (
-            <div className="space-y-3 border-t border-border pt-3">
-              <label className="block text-xs text-muted-foreground">
-                Type <span className="font-mono font-semibold text-foreground">DELETE</span> to confirm permanent deletion:
-              </label>
-              <input
-                type="text"
-                value={deleteText}
-                onChange={(e) => setDeleteText(e.target.value)}
-                placeholder="DELETE"
-                className="w-full max-w-xs text-sm bg-background border border-border rounded-md px-3 py-1.5"
-              />
-              <div className="flex items-center gap-2">
-                <Button
-                  size="sm"
-                  variant="destructive"
-                  disabled={deleteText !== 'DELETE' || deleting}
-                  onClick={deleteAccount}
-                >
-                  {deleting ? 'Deleting account...' : 'Permanently delete'}
-                </Button>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  disabled={deleting}
-                  onClick={() => {
-                    setConfirmDelete(false)
-                    setDeleteText('')
-                  }}
-                >
-                  Cancel
-                </Button>
-              </div>
+              Type <span className="font-mono font-semibold text-foreground">DELETE</span> to confirm permanent deletion:
+            </label>
+            <input
+              id="delete-confirm"
+              type="text"
+              value={deleteText}
+              onChange={(e) => setDeleteText(e.target.value)}
+              placeholder="DELETE"
+              className="w-full max-w-xs text-sm bg-background border border-border px-3 py-1.5 font-mono"
+            />
+            <div className="flex items-center gap-2 flex-wrap">
+              <button
+                type="button"
+                disabled={deleteText !== 'DELETE' || deleting}
+                onClick={deleteAccount}
+                className="px-3.5 py-2 text-xs font-medium bg-status-danger text-white hover:opacity-90 disabled:opacity-50 transition-opacity"
+              >
+                {deleting ? 'Deleting account…' : 'Permanently delete'}
+              </button>
+              <button
+                type="button"
+                disabled={deleting}
+                onClick={() => {
+                  setConfirmDelete(false)
+                  setDeleteText('')
+                }}
+                className="px-3.5 py-2 text-xs font-medium border border-border bg-background text-foreground hover:bg-accent/70 disabled:opacity-50 transition-colors"
+              >
+                Cancel
+              </button>
             </div>
-          )}
-        </CardContent>
-      </Card>
+          </div>
+        )}
+      </section>
     </div>
   )
 }

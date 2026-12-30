@@ -1,10 +1,16 @@
 'use client'
 
 import { useState } from 'react'
-import { Button } from '@/components/ui/button'
 import { useRouter } from 'next/navigation'
+import { RefreshCw } from 'lucide-react'
 
-export default function HealthScoreActions({ repositoryId }: { repositoryId: string }) {
+export default function HealthScoreActions({
+  repositoryId,
+  compact = false,
+}: {
+  repositoryId: string
+  compact?: boolean
+}) {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const router = useRouter()
@@ -33,16 +39,22 @@ export default function HealthScoreActions({ repositoryId }: { repositoryId: str
   }
 
   return (
-    <div className="space-y-2">
-      <Button
+    <div className={compact ? 'inline-flex flex-col items-start sm:items-end gap-1' : 'space-y-2'}>
+      <button
+        type="button"
         onClick={calculateScore}
         disabled={loading}
-        size="sm"
-        className="w-full"
+        className={`inline-flex items-center justify-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-primary text-primary-foreground hover:opacity-90 disabled:opacity-50 transition-opacity ${
+          compact ? '' : 'w-full'
+        }`}
       >
-        {loading ? 'Calculating...' : 'Recalculate Score'}
-      </Button>
-      {error && <p className="text-xs text-destructive">{error}</p>}
+        <RefreshCw
+          className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`}
+          aria-hidden="true"
+        />
+        {loading ? 'Calculating…' : 'Recalculate Score'}
+      </button>
+      {error && <p className="text-xs text-status-danger">{error}</p>}
     </div>
   )
 }

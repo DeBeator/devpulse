@@ -1,21 +1,15 @@
 'use client'
 
 import { useState } from 'react'
-import type { FixTaskItem, TaskSeverity } from '@/lib/tasks/builder'
+import type { FixTaskItem } from '@/lib/tasks/builder'
 import { ExternalLink, Check, X } from 'lucide-react'
+import { SeverityBadge } from '@/components/app/status-badge'
 
 interface FixListProps {
   tasks: FixTaskItem[]
   onUpdateStatus?: (task: FixTaskItem, status: 'done' | 'dismissed' | 'open') => Promise<void> | void
   interactiveSelection?: boolean
   readOnly?: boolean
-}
-
-const SEVERITY_STYLE: Record<TaskSeverity, string> = {
-  critical: 'text-[#C2362B] dark:text-[#F07067] border-[#C2362B]/40 bg-[#C2362B]/8',
-  high: 'text-[#A86400] dark:text-[#E5A54B] border-[#A86400]/40 bg-[#A86400]/8',
-  medium: 'text-[#A86400] dark:text-[#E5A54B] border-[#A86400]/30 bg-[#A86400]/5',
-  low: 'text-muted-foreground border-border bg-muted/40',
 }
 
 export default function FixList({
@@ -62,18 +56,14 @@ export default function FixList({
             <li
               key={task.task_key}
               className={`py-3.5 px-3 transition-colors ${
-                isSelected ? 'bg-muted/60' : 'hover:bg-muted/30'
+                isSelected ? 'bg-accent/55' : 'hover:bg-accent/25'
               }`}
             >
-              <div className="flex items-start justify-between gap-3">
-                <div className="min-w-0 flex-1 space-y-1">
+              <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
+                <div className="min-w-0 flex-1 space-y-1.5">
                   <div className="flex items-center gap-2 flex-wrap">
-                    <span
-                      className={`inline-flex items-center px-1.5 py-0.5 text-[11px] font-medium border rounded-sm ${SEVERITY_STYLE[task.severity]}`}
-                    >
-                      {task.severity}
-                    </span>
-                    <span className="text-xs text-muted-foreground">
+                    <SeverityBadge severity={task.severity} />
+                    <span className="text-xs font-mono text-muted-foreground">
                       {task.category.replace('_', ' ')}
                     </span>
                     {task.target_url && task.target_label && (
@@ -81,10 +71,10 @@ export default function FixList({
                         href={task.target_url}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1 text-xs font-mono text-[#2447D8] dark:text-[#7B9BFF] hover:underline"
+                        className="inline-flex items-center gap-1 text-xs font-mono text-status-info hover:underline"
                       >
                         {task.target_label}
-                        <ExternalLink className="h-3 w-3" />
+                        <ExternalLink className="h-3 w-3" aria-hidden="true" />
                       </a>
                     )}
                   </div>
@@ -93,7 +83,7 @@ export default function FixList({
                     <button
                       type="button"
                       onClick={() => setSelectedKey(task.task_key)}
-                      className="text-left text-sm font-medium text-foreground hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2447D8]"
+                      className="text-left text-sm font-medium text-foreground hover:underline"
                     >
                       {task.title}
                     </button>
@@ -106,7 +96,7 @@ export default function FixList({
                       <p className="text-xs text-muted-foreground leading-relaxed">
                         {task.reason}
                       </p>
-                      <p className="text-xs font-medium text-muted-foreground">
+                      <p className="text-xs font-mono text-muted-foreground">
                         {task.score_impact}
                       </p>
                     </>
@@ -119,20 +109,20 @@ export default function FixList({
                       type="button"
                       disabled={isBusy}
                       onClick={() => handleStatus(task, 'done')}
-                      className="inline-flex items-center gap-1 px-2 py-1 text-xs border border-border rounded-sm hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2447D8] disabled:opacity-50"
+                      className="inline-flex items-center gap-1 px-2.5 py-1 text-xs border border-border bg-card hover:bg-accent/60 disabled:opacity-50 transition-colors"
                       aria-label={`Mark "${task.title}" done`}
                     >
-                      <Check className="h-3 w-3 text-[#1D7A4C] dark:text-[#4CC38A]" />
+                      <Check className="h-3 w-3 text-status-good" aria-hidden="true" />
                       Done
                     </button>
                     <button
                       type="button"
                       disabled={isBusy}
                       onClick={() => handleStatus(task, 'dismissed')}
-                      className="inline-flex items-center gap-1 px-2 py-1 text-xs border border-border rounded-sm text-muted-foreground hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2447D8] disabled:opacity-50"
+                      className="inline-flex items-center gap-1 px-2.5 py-1 text-xs border border-border bg-card text-muted-foreground hover:text-foreground hover:bg-accent/60 disabled:opacity-50 transition-colors"
                       aria-label={`Dismiss "${task.title}"`}
                     >
-                      <X className="h-3 w-3" />
+                      <X className="h-3 w-3" aria-hidden="true" />
                       Dismiss
                     </button>
                   </div>
@@ -144,14 +134,14 @@ export default function FixList({
       </ul>
 
       {interactiveSelection && selectedTask && (
-        <div className="border-l-2 border-[#2447D8] dark:border-[#7B9BFF] pl-3.5 py-1 space-y-1">
+        <div className="border-l-2 border-status-info pl-3.5 py-1 space-y-1">
           <p className="text-xs font-medium text-foreground">
             Why this affects the score
           </p>
           <p className="text-xs text-muted-foreground leading-relaxed">
             {selectedTask.reason}
           </p>
-          <p className="text-xs font-medium text-foreground">
+          <p className="text-xs font-mono text-foreground">
             {selectedTask.score_impact}
           </p>
         </div>
@@ -159,18 +149,18 @@ export default function FixList({
 
       {closedTasks.length > 0 && !interactiveSelection && (
         <div className="space-y-2 pt-2">
-          <p className="text-xs font-medium text-muted-foreground">
+          <p className="text-xs font-mono text-muted-foreground">
             Completed or dismissed ({closedTasks.length})
           </p>
-          <ul className="divide-y divide-border/60 border-t border-border/60">
+          <ul className="divide-y divide-border/70 border-t border-border/70">
             {closedTasks.map((task) => (
               <li
                 key={task.task_key}
                 className="py-2 flex items-center justify-between gap-2 text-xs text-muted-foreground"
               >
                 <span className="line-through truncate">{task.title}</span>
-                <div className="flex items-center gap-2 shrink-0">
-                  <span>{task.status}</span>
+                <div className="flex items-center gap-2.5 shrink-0">
+                  <span className="font-mono">{task.status}</span>
                   {!readOnly && onUpdateStatus && (
                     <button
                       type="button"

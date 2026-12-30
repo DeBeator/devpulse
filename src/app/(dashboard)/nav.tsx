@@ -11,7 +11,7 @@ import {
   GitBranch,
 } from 'lucide-react'
 
-const navItems = [
+export const NAV_ITEMS = [
   { label: 'Overview', href: '/dashboard', icon: LayoutDashboard },
   { label: 'Repositories', href: '/repositories', icon: GitBranch },
   { label: 'Analytics', href: '/dashboard/analytics', icon: BarChart2 },
@@ -20,12 +20,12 @@ const navItems = [
   { label: 'Settings', href: '/dashboard/settings', icon: Settings },
 ]
 
-export default function DashboardNav() {
+export default function DashboardNav({ onNavigate }: { onNavigate?: () => void }) {
   const pathname = usePathname()
 
   return (
-    <nav className="flex-1 px-3 py-4 space-y-1">
-      {navItems.map((item) => {
+    <nav aria-label="Workspace navigation" className="flex-1 px-3 py-4 space-y-0.5">
+      {NAV_ITEMS.map((item) => {
         const active =
           item.href === '/dashboard'
             ? pathname === '/dashboard'
@@ -35,14 +35,16 @@ export default function DashboardNav() {
           <Link
             key={item.href}
             href={item.href}
-            className={`flex items-center gap-3 px-3 py-2 rounded-md text-sm transition-colors ${
+            onClick={onNavigate}
+            aria-current={active ? 'page' : undefined}
+            className={`relative flex items-center gap-3 px-3 py-2 text-sm transition-colors ${
               active
-                ? 'bg-accent text-foreground font-medium'
-                : 'text-muted-foreground hover:text-foreground hover:bg-accent'
+                ? 'bg-sidebar-accent text-sidebar-foreground font-medium border-l-2 border-foreground pl-[10px]'
+                : 'text-muted-foreground hover:text-foreground hover:bg-sidebar-accent/60'
             }`}
           >
-            <item.icon className="h-4 w-4" />
-            {item.label}
+            <item.icon className="h-4 w-4 shrink-0" aria-hidden="true" />
+            <span>{item.label}</span>
           </Link>
         )
       })}

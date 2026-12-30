@@ -1,15 +1,8 @@
 'use client'
 
 import { useState } from 'react'
-import { Button } from '@/components/ui/button'
-import { Badge } from '@/components/ui/badge'
-import {
-  AlertCircle,
-  AlertTriangle,
-  Info,
-  CheckCircle,
-  RefreshCw,
-} from 'lucide-react'
+import { AlertCircle, Lightbulb, RefreshCw } from 'lucide-react'
+import { AppStatePanel, SeverityBadge } from '@/components/app/status-badge'
 
 interface Insight {
   id: string
@@ -23,35 +16,6 @@ interface Insight {
 interface InsightsPanelProps {
   repositoryId: string
   initialInsights: Insight[]
-}
-
-function SeverityIcon({ severity }: { severity: string }) {
-  switch (severity) {
-    case 'critical':
-      return <AlertCircle className="h-4 w-4 text-red-500 shrink-0" />
-    case 'warning':
-      return <AlertTriangle className="h-4 w-4 text-yellow-500 shrink-0" />
-    case 'good':
-      return <CheckCircle className="h-4 w-4 text-green-500 shrink-0" />
-    default:
-      return <Info className="h-4 w-4 text-blue-500 shrink-0" />
-  }
-}
-
-function SeverityBadge({ severity }: { severity: string }) {
-  const variants: Record<string, string> = {
-    critical: 'bg-red-500/10 text-red-500 border-red-500/20',
-    warning: 'bg-yellow-500/10 text-yellow-500 border-yellow-500/20',
-    good: 'bg-green-500/10 text-green-500 border-green-500/20',
-    info: 'bg-blue-500/10 text-blue-500 border-blue-500/20',
-  }
-  return (
-    <span
-      className={`inline-flex items-center px-2 py-0.5 rounded text-xs font-medium border ${variants[severity] ?? variants.info}`}
-    >
-      {severity}
-    </span>
-  )
 }
 
 export default function InsightsPanel({
@@ -92,64 +56,93 @@ export default function InsightsPanel({
   const ordered = [...critical, ...warnings, ...info, ...good]
 
   return (
-    <div className="space-y-4">
-      <div className="flex items-center justify-between">
-        <div className="flex items-center gap-2">
-          {critical.length > 0 && (
-            <Badge variant="destructive">{critical.length} critical</Badge>
-          )}
-          {warnings.length > 0 && (
-            <span className="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-yellow-500/10 text-yellow-500 border border-yellow-500/20">
-              {warnings.length} warning{warnings.length > 1 ? 's' : ''}
-            </span>
-          )}
-          {good.length > 0 && (
-            <span className="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-green-500/10 text-green-500 border border-green-500/20">
-              {good.length} good
-            </span>
-          )}
+    <div className="space-y-5">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-border">
+        <div className="space-y-1">
+          <h2 className="font-serif text-xl font-normal">Repository insights</h2>
+          <div className="flex items-center gap-2 flex-wrap text-xs font-mono text-muted-foreground">
+            <span>{ordered.length} active</span>
+            {critical.length > 0 && (
+              <span className="text-status-danger">· {critical.length} critical</span>
+            )}
+            {warnings.length > 0 && (
+              <span className="text-status-warn">
+                · {warnings.length} warning{warnings.length > 1 ? 's' : ''}
+              </span>
+            )}
+            {good.length > 0 && (
+              <span className="text-status-good">· {good.length} healthy</span>
+            )}
+          </div>
         </div>
-        <Button
-          size="sm"
-          variant="outline"
+        <button
+          type="button"
           onClick={generateInsights}
           disabled={loading}
+          className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium border border-border bg-background text-foreground hover:bg-accent/70 disabled:opacity-50 transition-colors self-start sm:self-auto shrink-0"
         >
-          <RefreshCw className={`h-3 w-3 mr-2 ${loading ? 'animate-spin' : ''}`} />
-          {loading ? 'Generating...' : 'Generate Insights'}
-        </Button>
+          <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} aria-hidden="true" />
+          {loading ? 'Generating…' : 'Generate Insights'}
+        </button>
       </div>
 
       {error && (
-        <p className="text-sm text-destructive">{error}</p>
+        <AppStatePanel
+          tone="danger"
+          icon={<AlertCircle className="h-4 w-4 text-status-danger" aria-hidden="true" />}
+          title="Could not generate insights"
+          description={error}
+          action={
+            <button
+              type="button"
+              onClick={generateInsights}
+              className="px-3 py-1.5 text-xs font-medium border border-border bg-card hover:bg-accent/70 transition-colors"
+            >
+              Retry
+            </button>
+          }
+        />
       )}
 
       {ordered.length === 0 ? (
-        <p className="text-sm text-muted-foreground">
-          No insights yet. Click Generate Insights to analyze this repository.
-        </p>
-      ) : (
-        <div className="space-y-3">
-          {ordered.map((insight, i) => (
-            <div
-              key={insight.id ?? i}
-              className="flex items-start gap-3 p-3 rounded-lg border bg-card"
+        <AppStatePanel
+          icon={<Lightbulb className="h-4 w-4 text-muted-foreground" aria-hidden="true" />}
+          title="No active insights yet"
+          description="Generate insights from your synced commits, pull requests, issues, and releases to surface maintenance recommendations."
+          action={
+            <button
+              type="button"
+              onClick={generateInsights}
+              disabled={loading}
+              className="px-3 py-1.5 text-xs font-medium bg-primary text-primary-foreground hover:opacity-90 disabled:opacity-50 transition-opacity"
             >
-              <SeverityIcon severity={insight.severity} />
-              <div className="space-y-1 min-w-0">
-                <div className="flex items-center gap-2 flex-wrap">
-                  <p className="text-sm font-medium">{insight.title}</p>
-                  <SeverityBadge severity={insight.severity} />
-                </div>
-                <p className="text-xs text-muted-foreground">{insight.description}</p>
-                <p className="text-xs text-muted-foreground">
-                  <span className="font-medium">Recommendation:</span>{' '}
-                  {insight.recommendation}
-                </p>
+              {loading ? 'Generating…' : 'Generate Insights'}
+            </button>
+          }
+        />
+      ) : (
+        <ul className="divide-y divide-border border-t border-b border-border">
+          {ordered.map((insight, i) => (
+            <li key={insight.id ?? i} className="py-4 space-y-1.5">
+              <div className="flex items-center gap-2 flex-wrap">
+                <SeverityBadge severity={insight.severity} />
+                <span className="text-xs font-mono text-muted-foreground">
+                  {insight.category.replace('_', ' ')}
+                </span>
               </div>
-            </div>
+              <p className="text-sm font-medium text-foreground">{insight.title}</p>
+              <p className="text-xs text-muted-foreground leading-relaxed">
+                {insight.description}
+              </p>
+              <p className="text-xs text-foreground/90 leading-relaxed">
+                <span className="font-mono text-[11px] text-muted-foreground">
+                  Next step:{' '}
+                </span>
+                {insight.recommendation}
+              </p>
+            </li>
           ))}
-        </div>
+        </ul>
       )}
     </div>
   )

@@ -1,22 +1,26 @@
 'use client'
 
 import { useEffect, useState } from 'react'
-import { Button } from '@/components/ui/button'
-import { Card, CardContent } from '@/components/ui/card'
-import { Badge } from '@/components/ui/badge'
+import Link from 'next/link'
 import { Skeleton } from '@/components/ui/skeleton'
 import {
-  Lock,
-  Globe,
-  Star,
-  GitFork,
-  Plus,
-  Check,
-  ExternalLink,
+  AlertCircle,
   AlertTriangle,
+  Check,
+  Clock,
+  ExternalLink,
+  GitBranch,
+  GitFork,
+  Globe,
+  Lock,
+  Plus,
+  RefreshCw,
+  Star,
 } from 'lucide-react'
 import type { GitHubRepository, ConnectedRepository } from '@/types'
 import DisconnectRepoButton from '@/app/(dashboard)/dashboard/[id]/disconnect-repo-button'
+import { AppStatePanel, SyncStatusBadge } from '@/components/app/status-badge'
+import { formatUtcDateTime } from '@/lib/utils'
 
 export default function RepositoriesPage() {
   const [githubRepos, setGithubRepos] = useState<GitHubRepository[]>([])
@@ -78,8 +82,6 @@ export default function RepositoriesPage() {
       setConnecting(repo.id)
       setError(null)
 
-      // Send only repository_id and installation_id — server verifies ownership
-      // and fetches all authoritative metadata from GitHub.
       const res = await fetch('/api/repositories/connect', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -153,16 +155,24 @@ export default function RepositoriesPage() {
 
   if (loading) {
     return (
-      <div className="space-y-4">
-        <div>
-          <h1 className="text-2xl font-semibold">Repositories</h1>
-          <p className="text-muted-foreground mt-1">
-            Select a GitHub repository to monitor with DevPulse.
+      <div className="space-y-6">
+        <div className="pb-5 border-b border-border space-y-2">
+          <h1 className="font-serif text-3xl sm:text-4xl font-light tracking-[-0.02em]">
+            Repositories
+          </h1>
+          <p className="text-sm text-muted-foreground">
+            Loading connected and available GitHub repositories…
           </p>
         </div>
-        <div className="grid gap-3">
+        <div className="border-t border-b border-border divide-y divide-border bg-card">
           {Array.from({ length: 5 }).map((_, i) => (
-            <Skeleton key={i} className="h-20 w-full" />
+            <div key={i} className="p-4 flex items-center justify-between gap-4">
+              <div className="space-y-2 flex-1">
+                <Skeleton className="h-4 w-48" />
+                <Skeleton className="h-3 w-72 max-w-full" />
+              </div>
+              <Skeleton className="h-8 w-24" />
+            </div>
           ))}
         </div>
       </div>
@@ -170,223 +180,259 @@ export default function RepositoriesPage() {
   }
 
   return (
-    <div className="space-y-6">
-      <div className="flex items-start justify-between gap-4 flex-wrap">
+    <div className="space-y-8">
+      {/* Header */}
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-5 border-b border-border">
         <div>
-          <h1 className="text-2xl font-semibold">Repositories</h1>
-          <p className="text-muted-foreground mt-1 text-sm">
+          <h1 className="font-serif text-3xl sm:text-4xl font-light tracking-[-0.02em]">
+            Repositories
+          </h1>
+          <p className="text-sm text-muted-foreground mt-1">
             DevPulse uses a read-only GitHub App with short-lived installation tokens.
           </p>
         </div>
         {installUrl && (
-          <Button asChild variant="outline" size="sm">
-            <a href={installUrl} target="_blank" rel="noopener noreferrer">
-              <ExternalLink className="h-3.5 w-3.5 mr-2" />
-              Configure GitHub App
-            </a>
-          </Button>
+          <a
+            href={installUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium border border-border bg-card text-foreground hover:bg-accent/70 transition-colors self-start sm:self-auto"
+          >
+            <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+            Configure GitHub App
+          </a>
         )}
       </div>
 
       {reauthRequired && (
-        <Card className="border-amber-500/40 bg-amber-500/5">
-          <CardContent className="pt-5 pb-5 flex items-center justify-between gap-4 flex-wrap">
-            <div className="space-y-1">
-              <p className="text-sm font-semibold">GitHub session expired</p>
-              <p className="text-xs text-muted-foreground">
-                Sign in again to verify your repository access with GitHub.
-              </p>
-            </div>
-            <Button asChild size="sm">
-              <a href="/auth/login?next=%2Frepositories">Sign in again</a>
-            </Button>
-          </CardContent>
-        </Card>
+        <AppStatePanel
+          tone="warn"
+          icon={<AlertTriangle className="h-4 w-4 text-status-warn" aria-hidden="true" />}
+          title="GitHub session expired"
+          description="Sign in again to verify your repository access with GitHub."
+          action={
+            <a
+              href="/auth/login?next=%2Frepositories"
+              className="inline-flex items-center px-3.5 py-2 text-xs font-medium bg-primary text-primary-foreground hover:opacity-90 transition-opacity"
+            >
+              Sign in again
+            </a>
+          }
+        />
       )}
 
       {(needsInstall || hasLegacyRepos) && !reauthRequired && (
-        <Card className="border-amber-500/40 bg-amber-500/5">
-          <CardContent className="pt-5 pb-5 space-y-3">
-            <div className="flex items-start gap-3">
-              <AlertTriangle className="h-5 w-5 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
-              <div className="space-y-1.5">
-                <h2 className="text-sm font-semibold">
-                  {hasLegacyRepos
-                    ? 'Reinstall to continue'
-                    : 'Install the DevPulse GitHub App'}
-                </h2>
-                <p className="text-xs text-muted-foreground leading-relaxed">
-                  {hasLegacyRepos
-                    ? 'DevPulse has upgraded from legacy OAuth tokens to a read-only GitHub App. Install the GitHub App and reconnect your repositories to resume syncing and security scans.'
-                    : 'Install the read-only DevPulse GitHub App on your account or organization and choose which repositories to grant access to.'}
-                </p>
-                {!appConfigured && (
-                  <p className="text-xs text-destructive">
-                    Server setup incomplete: GITHUB_APP_ID and GITHUB_APP_PRIVATE_KEY are not configured yet.
-                  </p>
-                )}
-                {installUrl ? (
-                  <div className="pt-1">
-                    <Button asChild size="sm">
-                      <a href={installUrl}>
-                        <ExternalLink className="h-3.5 w-3.5 mr-2" />
-                        {hasLegacyRepos
-                          ? 'Reinstall GitHub App'
-                          : 'Install GitHub App'}
-                      </a>
-                    </Button>
-                  </div>
-                ) : (
-                  <p className="text-xs text-muted-foreground">
-                    Set NEXT_PUBLIC_GITHUB_APP_SLUG to enable the one-click install button.
-                  </p>
-                )}
-              </div>
-            </div>
-          </CardContent>
-        </Card>
+        <AppStatePanel
+          tone="warn"
+          icon={<AlertTriangle className="h-4 w-4 text-status-warn" aria-hidden="true" />}
+          title={
+            hasLegacyRepos
+              ? 'Reinstall to continue'
+              : 'Install the DevPulse GitHub App'
+          }
+          description={
+            !appConfigured
+              ? 'Server setup incomplete: GITHUB_APP_ID and GITHUB_APP_PRIVATE_KEY are not configured yet.'
+              : hasLegacyRepos
+                ? 'DevPulse has upgraded from legacy OAuth tokens to a read-only GitHub App. Install the GitHub App and reconnect your repositories to resume syncing and security scans.'
+                : 'Install the read-only DevPulse GitHub App on your account or organization and choose which repositories to grant access to.'
+          }
+          action={
+            installUrl ? (
+              <a
+                href={installUrl}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium bg-primary text-primary-foreground hover:opacity-90 transition-opacity"
+              >
+                <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+                {hasLegacyRepos ? 'Reinstall GitHub App' : 'Install GitHub App'}
+              </a>
+            ) : undefined
+          }
+        />
       )}
 
       {error && (
-        <div className="rounded-md border border-destructive/40 bg-destructive/5 p-3 text-sm text-destructive flex items-center justify-between gap-2">
-          <span>{error}</span>
-          <Button onClick={fetchData} variant="outline" size="sm">
-            Retry
-          </Button>
-        </div>
+        <AppStatePanel
+          tone="danger"
+          icon={<AlertCircle className="h-4 w-4 text-status-danger" aria-hidden="true" />}
+          title="Could not load repositories"
+          description={error}
+          action={
+            <button
+              type="button"
+              onClick={fetchData}
+              className="px-3 py-1.5 text-xs font-medium border border-border bg-card hover:bg-accent/70 transition-colors"
+            >
+              Retry
+            </button>
+          }
+        />
       )}
 
-      {connectedRepos.length > 0 && (
-        <div className="space-y-3">
-          <h2 className="text-sm font-medium text-muted-foreground">
+      {syncNotice && (
+        <AppStatePanel
+          tone="info"
+          icon={<Clock className="h-4 w-4 text-status-info" aria-hidden="true" />}
+          title="Sync updated"
+          description={syncNotice}
+        />
+      )}
+
+      {/* Connected repositories */}
+      <section aria-labelledby="connected-heading" className="space-y-3">
+        <div className="flex items-baseline justify-between">
+          <h2 id="connected-heading" className="font-serif text-2xl font-normal">
             Connected ({connectedRepos.length})
           </h2>
-          <div className="grid gap-3">
+        </div>
+
+        {connectedRepos.length === 0 ? (
+          <AppStatePanel
+            icon={<GitBranch className="h-4 w-4 text-muted-foreground" aria-hidden="true" />}
+            title="No connected repositories yet"
+            description="Choose any repository from your GitHub App installation below to start syncing and scanning."
+          />
+        ) : (
+          <ul className="border-t border-b border-border divide-y divide-border bg-card">
             {connectedRepos.map((repo) => (
-              <Card key={repo.id} className="border-primary/20 bg-primary/5">
-                <CardContent className="py-4 px-5 flex items-center justify-between gap-4">
-                  <div className="flex items-center gap-3 min-w-0">
-                    <Check className="h-4 w-4 text-primary shrink-0" />
-                    <div className="min-w-0">
-                      <p className="font-medium text-sm truncate">{repo.full_name}</p>
+              <li
+                key={repo.id}
+                className="p-4 flex flex-col md:flex-row md:items-center justify-between gap-4"
+              >
+                <div className="min-w-0 space-y-1">
+                  <div className="flex items-center gap-2.5 flex-wrap">
+                    <Link
+                      href={`/dashboard/${repo.id}`}
+                      className="font-mono text-sm font-medium text-foreground hover:text-status-info hover:underline truncate"
+                    >
+                      {repo.full_name}
+                    </Link>
+                    <SyncStatusBadge status={repo.sync_status} />
+                  </div>
+                  {repo.description && (
+                    <p className="text-xs text-muted-foreground truncate">
+                      {repo.description}
+                    </p>
+                  )}
+                  <p className="text-xs font-mono text-muted-foreground">
+                    {repo.last_synced_at
+                      ? `Last synced ${formatUtcDateTime(repo.last_synced_at)}`
+                      : 'Not synced yet'}
+                  </p>
+                  {!repo.installation_id && (
+                    <p className="text-xs text-status-warn">
+                      Reinstall GitHub App to continue syncing this repository.
+                    </p>
+                  )}
+                  {repo.sync_status === 'error' && repo.sync_error && (
+                    <p className="text-xs text-status-danger">
+                      Sync error: {repo.sync_error}
+                    </p>
+                  )}
+                </div>
+
+                <div className="flex items-center gap-2 flex-wrap shrink-0">
+                  <button
+                    type="button"
+                    disabled={syncing === repo.id || !repo.installation_id}
+                    onClick={() => syncRepository(repo.id)}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium border border-border bg-background text-foreground hover:bg-accent/70 disabled:opacity-50 transition-colors"
+                  >
+                    <RefreshCw
+                      className={`h-3.5 w-3.5 ${syncing === repo.id ? 'animate-spin' : ''}`}
+                      aria-hidden="true"
+                    />
+                    {syncing === repo.id ? 'Syncing…' : 'Sync'}
+                  </button>
+                  <DisconnectRepoButton
+                    repositoryId={repo.id}
+                    repoFullName={repo.full_name}
+                    onDisconnected={() =>
+                      setConnectedRepos((prev) => prev.filter((r) => r.id !== repo.id))
+                    }
+                  />
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
+      {/* Available repositories */}
+      {githubRepos.length > 0 && (
+        <section aria-labelledby="available-heading" className="space-y-3">
+          <h2 id="available-heading" className="font-serif text-2xl font-normal">
+            Available via GitHub App ({githubRepos.length})
+          </h2>
+
+          <ul className="border-t border-b border-border divide-y divide-border bg-card">
+            {githubRepos.map((repo) => {
+              const connected = isConnected(repo.id)
+              return (
+                <li
+                  key={repo.id}
+                  className={`p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
+                    connected ? 'opacity-60' : ''
+                  }`}
+                >
+                  <div className="flex items-start gap-3 min-w-0">
+                    {repo.private ? (
+                      <Lock className="h-4 w-4 text-muted-foreground shrink-0 mt-0.5" aria-hidden="true" />
+                    ) : (
+                      <Globe className="h-4 w-4 text-muted-foreground shrink-0 mt-0.5" aria-hidden="true" />
+                    )}
+                    <div className="min-w-0 space-y-1">
+                      <p className="font-mono text-sm font-medium text-foreground truncate">
+                        {repo.full_name}
+                      </p>
                       {repo.description && (
                         <p className="text-xs text-muted-foreground truncate">
                           {repo.description}
                         </p>
                       )}
-                      {repo.last_synced_at && (
-                        <p className="text-xs text-muted-foreground mt-0.5">
-                          Last synced: {new Date(repo.last_synced_at).toLocaleString()}
-                        </p>
-                      )}
-                      {!repo.installation_id && (
-                        <p className="text-xs text-amber-600 dark:text-amber-400 mt-0.5">
-                          Reinstall GitHub App to continue syncing this repository.
-                        </p>
-                      )}
-                      {repo.sync_status === 'error' && repo.sync_error && (
-                        <p className="text-xs text-destructive mt-0.5">
-                          Sync error: {repo.sync_error}
-                        </p>
-                      )}
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-2 shrink-0">
-                    <Badge variant="secondary">{repo.sync_status}</Badge>
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      disabled={syncing === repo.id || !repo.installation_id}
-                      onClick={() => syncRepository(repo.id)}
-                    >
-                      {syncing === repo.id ? 'Syncing...' : 'Sync'}
-                    </Button>
-                    <DisconnectRepoButton
-                      repositoryId={repo.id}
-                      repoFullName={repo.full_name}
-                      onDisconnected={() =>
-                        setConnectedRepos((prev) => prev.filter((r) => r.id !== repo.id))
-                      }
-                    />
-                  </div>
-                </CardContent>
-              </Card>
-            ))}
-          </div>
-
-          {syncNotice && (
-            <div className="rounded-md bg-primary/5 border border-primary/20 p-3 text-sm text-muted-foreground">
-              {syncNotice}
-            </div>
-          )}
-        </div>
-      )}
-
-      {githubRepos.length > 0 && (
-        <div>
-          <h2 className="text-sm font-medium text-muted-foreground mb-3">
-            Available via GitHub App ({githubRepos.length})
-          </h2>
-          <div className="grid gap-3">
-            {githubRepos.map((repo) => {
-              const connected = isConnected(repo.id)
-              return (
-                <Card key={repo.id} className={connected ? 'opacity-60' : ''}>
-                  <CardContent className="py-4 px-5 flex items-center justify-between gap-4">
-                    <div className="flex items-center gap-3 min-w-0">
-                      {repo.private ? (
-                        <Lock className="h-4 w-4 text-muted-foreground shrink-0" />
-                      ) : (
-                        <Globe className="h-4 w-4 text-muted-foreground shrink-0" />
-                      )}
-                      <div className="min-w-0">
-                        <p className="font-medium text-sm truncate">{repo.full_name}</p>
-                        {repo.description && (
-                          <p className="text-xs text-muted-foreground truncate">
-                            {repo.description}
-                          </p>
-                        )}
-                        <div className="flex items-center gap-3 mt-1">
-                          {repo.language && (
-                            <span className="text-xs text-muted-foreground">
-                              {repo.language}
-                            </span>
-                          )}
-                          <span className="flex items-center gap-1 text-xs text-muted-foreground">
-                            <Star className="h-3 w-3" />
-                            {repo.stargazers_count}
-                          </span>
-                          <span className="flex items-center gap-1 text-xs text-muted-foreground">
-                            <GitFork className="h-3 w-3" />
-                            {repo.forks_count}
-                          </span>
-                        </div>
+                      <div className="flex items-center gap-3 text-xs font-mono text-muted-foreground flex-wrap">
+                        {repo.language && <span>{repo.language}</span>}
+                        <span className="inline-flex items-center gap-1">
+                          <Star className="h-3 w-3" aria-hidden="true" />
+                          {repo.stargazers_count}
+                        </span>
+                        <span className="inline-flex items-center gap-1">
+                          <GitFork className="h-3 w-3" aria-hidden="true" />
+                          {repo.forks_count}
+                        </span>
                       </div>
                     </div>
-                    <Button
-                      size="sm"
-                      variant={connected ? 'secondary' : 'default'}
-                      disabled={connected || connecting === repo.id}
-                      onClick={() => !connected && connectRepository(repo)}
-                    >
-                      {connected ? (
-                        <>
-                          <Check className="h-3 w-3 mr-1" /> Connected
-                        </>
-                      ) : connecting === repo.id ? (
-                        'Connecting...'
-                      ) : (
-                        <>
-                          <Plus className="h-3 w-3 mr-1" /> Connect
-                        </>
-                      )}
-                    </Button>
-                  </CardContent>
-                </Card>
+                  </div>
+
+                  <button
+                    type="button"
+                    disabled={connected || connecting === repo.id}
+                    onClick={() => !connected && connectRepository(repo)}
+                    className={`inline-flex items-center justify-center gap-1.5 px-3.5 py-1.5 text-xs font-medium shrink-0 transition-colors self-start sm:self-auto ${
+                      connected
+                        ? 'border border-border bg-secondary text-muted-foreground'
+                        : 'bg-primary text-primary-foreground hover:opacity-90 disabled:opacity-50'
+                    }`}
+                  >
+                    {connected ? (
+                      <>
+                        <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                        Connected
+                      </>
+                    ) : connecting === repo.id ? (
+                      'Connecting…'
+                    ) : (
+                      <>
+                        <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                        Connect
+                      </>
+                    )}
+                  </button>
+                </li>
               )
             })}
-          </div>
-        </div>
+          </ul>
+        </section>
       )}
     </div>
   )

@@ -1,8 +1,9 @@
 import { createClient } from '@/lib/supabase/server'
 import { redirect } from 'next/navigation'
 import Link from 'next/link'
-import { Card, CardContent } from '@/components/ui/card'
-import { Shield, ShieldAlert, ShieldCheck, AlertCircle } from 'lucide-react'
+import { ArrowRight, Plus, Shield, ShieldCheck } from 'lucide-react'
+import { AppStatePanel, SeverityBadge } from '@/components/app/status-badge'
+import { formatUtcDate } from '@/lib/utils'
 
 export default async function GlobalSecurityPage() {
   const supabase = await createClient()
@@ -19,26 +20,38 @@ export default async function GlobalSecurityPage() {
 
   if (repoIds.length === 0) {
     return (
-      <div className="flex flex-col items-center justify-center h-64 gap-4">
-        <Shield className="h-10 w-10 text-muted-foreground" />
-        <h2 className="text-lg font-semibold">No repositories connected</h2>
+      <div className="py-12 max-w-xl mx-auto">
+        <AppStatePanel
+          icon={<Shield className="h-5 w-5 text-muted-foreground" aria-hidden="true" />}
+          title="No repositories connected"
+          description="Connect a repository to run Vaultless secret scans and monitor open findings."
+          action={
+            <Link
+              href="/repositories"
+              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium bg-primary text-primary-foreground hover:opacity-90 transition-opacity"
+            >
+              <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+              Connect repository
+            </Link>
+          }
+        />
       </div>
     )
   }
 
-  const { data: findings } = await supabase
-    .from('security_findings')
-    .select('id, repository_id, file_path, line_number, secret_type, severity, status')
-    .in('repository_id', repoIds)
-    .eq('status', 'open')
+  const [{ data: findings }, { data: scans }] = await Promise.all([
+    supabase
+      .from('security_findings')
+      .select('id, repository_id, file_path, line_number, secret_type, severity, status')
+      .in('repository_id', repoIds)
+      .eq('status', 'open'),
+    supabase
+      .from('security_scans')
+      .select('repository_id, status, completed_at, findings_count, files_scanned, is_capped')
+      .in('repository_id', repoIds)
+      .order('created_at', { ascending: false }),
+  ])
 
-  const { data: scans } = await supabase
-    .from('security_scans')
-    .select('repository_id, status, completed_at, findings_count, files_scanned')
-    .in('repository_id', repoIds)
-    .order('created_at', { ascending: false })
-
-  // Latest scan per repo
   const latestScans = new Map<string, NonNullable<typeof scans>[number]>()
   for (const scan of scans ?? []) {
     if (!latestScans.has(scan.repository_id)) {
@@ -65,140 +78,127 @@ export default async function GlobalSecurityPage() {
     (repositories ?? []).map((r) => [r.id, r.full_name])
   )
 
-  const severityColors: Record<string, string> = {
-    critical: 'bg-red-500/10 text-red-500 border-red-500/20',
-    high: 'bg-orange-500/10 text-orange-500 border-orange-500/20',
-    medium: 'bg-yellow-500/10 text-yellow-500 border-yellow-500/20',
-    low: 'bg-blue-500/10 text-blue-500 border-blue-500/20',
-  }
-
   return (
-    <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-2xl font-semibold">Security</h1>
-          <p className="text-muted-foreground mt-1">
-            Security findings across all repositories.
-          </p>
-        </div>
-        {allFindings.length === 0 ? (
-          <ShieldCheck className="h-8 w-8 text-green-500" />
-        ) : (
-          <ShieldAlert className="h-8 w-8 text-red-500" />
-        )}
+    <div className="space-y-8">
+      <div className="pb-5 border-b border-border">
+        <h1 className="font-serif text-3xl sm:text-4xl font-light tracking-[-0.02em]">
+          Security
+        </h1>
+        <p className="text-sm text-muted-foreground mt-1">
+          Open Vaultless secret-scanning findings and scan coverage across all connected repositories.
+        </p>
       </div>
 
-      {/* Summary */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+      {/* Severity summary strip */}
+      <div className="grid grid-cols-2 md:grid-cols-4 border-t border-b border-border divide-y md:divide-y-0 md:divide-x divide-border bg-card">
         {[
-          { label: 'Critical', value: critical.length, color: 'text-red-500' },
-          { label: 'High', value: high.length, color: 'text-orange-500' },
-          { label: 'Medium', value: medium.length, color: 'text-yellow-500' },
-          { label: 'Low', value: low.length, color: 'text-blue-500' },
+          { label: 'Critical', value: critical.length, cls: critical.length > 0 ? 'text-status-danger' : 'text-muted-foreground' },
+          { label: 'High', value: high.length, cls: high.length > 0 ? 'text-status-warn' : 'text-muted-foreground' },
+          { label: 'Medium', value: medium.length, cls: medium.length > 0 ? 'text-status-warn' : 'text-muted-foreground' },
+          { label: 'Low', value: low.length, cls: low.length > 0 ? 'text-status-info' : 'text-muted-foreground' },
         ].map((s) => (
-          <Card key={s.label}>
-            <CardContent className="pt-4 pb-4">
-              <p className={`text-2xl font-bold ${s.color}`}>{s.value}</p>
-              <p className="text-xs text-muted-foreground mt-1">{s.label}</p>
-            </CardContent>
-          </Card>
+          <div key={s.label} className="p-4">
+            <p className="text-[11px] font-mono text-muted-foreground">{s.label}</p>
+            <p className={`font-serif text-3xl font-normal tabular-nums mt-1 ${s.cls}`}>
+              {s.value}
+            </p>
+          </div>
         ))}
       </div>
 
+      {/* Open findings */}
+      <section aria-labelledby="findings-heading" className="space-y-3">
+        <h2 id="findings-heading" className="font-serif text-2xl font-normal">
+          Open findings ({allFindings.length})
+        </h2>
+
+        {allFindings.length === 0 ? (
+          <AppStatePanel
+            tone="good"
+            icon={<ShieldCheck className="h-4 w-4 text-status-good" aria-hidden="true" />}
+            title="No open secret findings"
+            description="Open any repository below to trigger a fresh Vaultless secret scan."
+          />
+        ) : (
+          <ul className="border-t border-b border-border divide-y divide-border bg-card">
+            {allFindings.map((finding, i) => (
+              <li key={finding.id ?? i}>
+                <Link
+                  href={`/dashboard/${finding.repository_id}?tab=security`}
+                  className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 hover:bg-accent/40 transition-colors"
+                >
+                  <div className="min-w-0 space-y-1">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <SeverityBadge severity={finding.severity} />
+                      <span className="text-sm font-medium text-foreground">
+                        {finding.secret_type}
+                      </span>
+                      <span className="text-xs font-mono text-muted-foreground">
+                        · {repoMap.get(finding.repository_id) ?? 'Unknown repo'}
+                      </span>
+                    </div>
+                    <p className="text-xs text-muted-foreground font-mono break-all">
+                      {finding.file_path}
+                      {finding.line_number ? `:${finding.line_number}` : ''}
+                    </p>
+                  </div>
+                  <ArrowRight className="h-4 w-4 text-muted-foreground shrink-0" aria-hidden="true" />
+                </Link>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
       {/* Repository scan status */}
-      <div>
-        <h2 className="text-sm font-medium text-muted-foreground mb-3">
+      <section aria-labelledby="scan-status-heading" className="space-y-3">
+        <h2 id="scan-status-heading" className="font-serif text-2xl font-normal">
           Repository scan status
         </h2>
-        <div className="space-y-2">
+        <ul className="border-t border-b border-border divide-y divide-border bg-card">
           {(repositories ?? []).map((repo) => {
             const scan = latestScans.get(repo.id)
             return (
-              <Link
-                key={repo.id}
-                href={`/dashboard/${repo.id}`}
-                className="flex items-center justify-between p-4 rounded-lg border hover:border-primary/50 transition-colors bg-card"
-              >
-                <div className="flex items-center gap-3">
-                  <Shield className="h-4 w-4 text-muted-foreground" />
-                  <p className="text-sm font-medium">{repo.full_name}</p>
-                </div>
-                <div className="text-xs text-muted-foreground">
-                  {scan
-                    ? `Last scan: ${
-                        scan.completed_at
-                          ? new Date(scan.completed_at).toLocaleDateString()
-                          : scan.status
-                      } · ${scan.findings_count ?? 0} findings`
-                    : 'No scan yet'}
-                </div>
-              </Link>
+              <li key={repo.id}>
+                <Link
+                  href={`/dashboard/${repo.id}?tab=security`}
+                  className="px-4 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 hover:bg-accent/40 transition-colors"
+                >
+                  <span className="font-mono text-sm font-medium text-foreground truncate">
+                    {repo.full_name}
+                  </span>
+                  <div className="flex items-center gap-3 text-xs font-mono text-muted-foreground shrink-0">
+                    {scan ? (
+                      <span>
+                        {scan.is_capped ? 'Partial · ' : ''}
+                        {scan.completed_at ? formatUtcDate(scan.completed_at) : scan.status}
+                        {' · '}
+                        {scan.findings_count ?? 0} findings
+                      </span>
+                    ) : (
+                      <span>Not scanned</span>
+                    )}
+                    <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                  </div>
+                </Link>
+              </li>
             )
           })}
-        </div>
-      </div>
+        </ul>
 
-      {/* All findings */}
-      {allFindings.length > 0 && (
-        <div>
-          <h2 className="text-sm font-medium text-muted-foreground mb-3">
-            Open findings ({allFindings.length})
-          </h2>
-          <div className="space-y-2">
-            {allFindings.map((finding, i) => (
-              <div
-                key={finding.id ?? i}
-                className="p-4 rounded-lg border bg-card space-y-2"
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    <AlertCircle className="h-4 w-4 text-muted-foreground" />
-                    <span className="text-sm font-medium">
-                      {finding.secret_type}
-                    </span>
-                    <span className="text-xs text-muted-foreground">
-                      · {repoMap.get(finding.repository_id) ?? 'Unknown repo'}
-                    </span>
-                  </div>
-                  <span
-                    className={`inline-flex items-center px-2 py-0.5 rounded text-xs font-medium border ${
-                      severityColors[finding.severity] ?? severityColors.low
-                    }`}
-                  >
-                    {finding.severity}
-                  </span>
-                </div>
-                <p className="text-xs text-muted-foreground font-mono">
-                  {finding.file_path}
-                  {finding.line_number ? `:${finding.line_number}` : ''}
-                </p>
-              </div>
-            ))}
-          </div>
-          <p className="text-xs text-muted-foreground mt-4">
-            Security scanning powered by{' '}
-            <a
-              href="https://github.com/1FarukDev/Vaultless"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="underline hover:text-foreground"
-            >
-              Vaultless
-            </a>{' '}
-            by FarukDev.
-          </p>
-        </div>
-      )}
-
-      {allFindings.length === 0 && (
-        <div className="flex flex-col items-center justify-center py-16 gap-3">
-          <ShieldCheck className="h-12 w-12 text-green-500" />
-          <p className="text-sm font-medium">No open security findings</p>
-          <p className="text-xs text-muted-foreground">
-            Run a scan from a repository detail page to check for exposed secrets.
-          </p>
-        </div>
-      )}
+        <p className="text-xs text-muted-foreground pt-1">
+          Secret scanning powered by{' '}
+          <a
+            href="https://github.com/1FarukDev/Vaultless"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="underline text-foreground hover:text-status-info"
+          >
+            Vaultless
+          </a>{' '}
+          by FarukDev. Source lines are never stored or displayed.
+        </p>
+      </section>
     </div>
   )
 }

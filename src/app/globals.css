@@ -11,7 +11,7 @@
   --font-sans: var(--font-sans), ui-sans-serif, system-ui, sans-serif;
   --font-mono: var(--font-mono), ui-monospace, SFMono-Regular, Menlo, monospace;
   --font-serif: var(--font-serif), Georgia, Cambria, "Times New Roman", serif;
-  --font-heading: var(--font-sans), ui-sans-serif, system-ui, sans-serif;
+  --font-heading: var(--font-serif), Georgia, Cambria, "Times New Roman", serif;
   --color-sidebar-ring: var(--sidebar-ring);
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
@@ -41,81 +41,124 @@
   --color-popover: var(--popover);
   --color-card-foreground: var(--card-foreground);
   --color-card: var(--card);
+  --color-status-good: var(--status-good);
+  --color-status-good-bg: var(--status-good-bg);
+  --color-status-good-border: var(--status-good-border);
+  --color-status-warn: var(--status-warn);
+  --color-status-warn-bg: var(--status-warn-bg);
+  --color-status-warn-border: var(--status-warn-border);
+  --color-status-danger: var(--status-danger);
+  --color-status-danger-bg: var(--status-danger-bg);
+  --color-status-danger-border: var(--status-danger-border);
+  --color-status-info: var(--status-info);
+  --color-status-info-bg: var(--status-info-bg);
+  --color-status-info-border: var(--status-info-border);
+  --color-status-accent: var(--status-accent);
   --radius-sm: 2px;
   --radius-md: 4px;
   --radius-lg: 6px;
-  --radius-xl: 8px;
+  --radius-xl: 10px;
 }
 
 :root {
-  /* Paper & Ink light theme */
-  --background: #FAFBFC;
-  --foreground: #14202B;
-  --card: #FFFFFF;
-  --card-foreground: #14202B;
-  --popover: #FFFFFF;
-  --popover-foreground: #14202B;
-  --primary: #2447D8;
-  --primary-foreground: #FFFFFF;
-  --secondary: #F0F3F6;
-  --secondary-foreground: #14202B;
-  --muted: #F2F5F8;
-  --muted-foreground: #4A5968;
-  --accent: #EAEFF5;
-  --accent-foreground: #14202B;
-  --destructive: #C2362B;
-  --border: #D8E0E8;
-  --input: #CFD9E3;
-  --ring: #2447D8;
-  --chart-1: #2447D8;
-  --chart-2: #1D7A4C;
-  --chart-3: #A86400;
-  --chart-4: #C2362B;
-  --chart-5: #4A5968;
+  /* Warm editorial cream & espresso ink light theme (matching landing page) */
+  --background: #FFF4E8;
+  --foreground: #2C1E18;
+  --card: #FFFDF9;
+  --card-foreground: #2C1E18;
+  --popover: #FFFDF9;
+  --popover-foreground: #2C1E18;
+  --primary: #2C1E18;
+  --primary-foreground: #FFF4E8;
+  --secondary: #F3E7DA;
+  --secondary-foreground: #2C1E18;
+  --muted: #EFE2D4;
+  --muted-foreground: #5E4B41;
+  --accent: #E9D9C9;
+  --accent-foreground: #2C1E18;
+  --destructive: #B53126;
+  --border: #D9C8B8;
+  --input: #CEBBAE;
+  --ring: #3D55C9;
+  --chart-1: #3D55C9;
+  --chart-2: #117A37;
+  --chart-3: #9A5B00;
+  --chart-4: #B53126;
+  --chart-5: #5E4B41;
   --radius: 4px;
-  --sidebar: #F5F7FA;
-  --sidebar-foreground: #14202B;
-  --sidebar-primary: #2447D8;
-  --sidebar-primary-foreground: #FFFFFF;
-  --sidebar-accent: #EAEFF5;
-  --sidebar-accent-foreground: #14202B;
-  --sidebar-border: #D8E0E8;
-  --sidebar-ring: #2447D8;
+  --sidebar: #F6EBDF;
+  --sidebar-foreground: #2C1E18;
+  --sidebar-primary: #2C1E18;
+  --sidebar-primary-foreground: #FFF4E8;
+  --sidebar-accent: #E9D9C9;
+  --sidebar-accent-foreground: #2C1E18;
+  --sidebar-border: #D9C8B8;
+  --sidebar-ring: #3D55C9;
+
+  /* Semantic status tokens */
+  --status-good: #117A37;
+  --status-good-bg: rgba(17, 122, 55, 0.10);
+  --status-good-border: rgba(17, 122, 55, 0.30);
+  --status-warn: #9A5B00;
+  --status-warn-bg: rgba(154, 91, 0, 0.10);
+  --status-warn-border: rgba(154, 91, 0, 0.32);
+  --status-danger: #B53126;
+  --status-danger-bg: rgba(181, 49, 38, 0.10);
+  --status-danger-border: rgba(181, 49, 38, 0.32);
+  --status-info: #3D55C9;
+  --status-info-bg: rgba(61, 85, 201, 0.10);
+  --status-info-border: rgba(61, 85, 201, 0.30);
+  --status-accent: #C84B21;
 }
 
 .dark {
-  /* Matching high-contrast dark theme */
-  --background: #0E141B;
-  --foreground: #EFF4F8;
-  --card: #131B24;
-  --card-foreground: #EFF4F8;
-  --popover: #131B24;
-  --popover-foreground: #EFF4F8;
-  --primary: #4B6EF5;
-  --primary-foreground: #FFFFFF;
-  --secondary: #1B2531;
-  --secondary-foreground: #EFF4F8;
-  --muted: #18212C;
-  --muted-foreground: #9BAAB8;
-  --accent: #1F2B38;
-  --accent-foreground: #EFF4F8;
+  /* Matching high-contrast warm dark theme */
+  --background: #171210;
+  --foreground: #F5ECE2;
+  --card: #1E1815;
+  --card-foreground: #F5ECE2;
+  --popover: #1E1815;
+  --popover-foreground: #F5ECE2;
+  --primary: #F5ECE2;
+  --primary-foreground: #171210;
+  --secondary: #261E1A;
+  --secondary-foreground: #F5ECE2;
+  --muted: #241C18;
+  --muted-foreground: #B5A497;
+  --accent: #2D231E;
+  --accent-foreground: #F5ECE2;
   --destructive: #F07067;
-  --border: #263342;
-  --input: #2C3A4B;
+  --border: #382C26;
+  --input: #43352E;
   --ring: #7B9BFF;
   --chart-1: #7B9BFF;
   --chart-2: #4CC38A;
   --chart-3: #E5A54B;
   --chart-4: #F07067;
-  --chart-5: #9BAAB8;
-  --sidebar: #111820;
-  --sidebar-foreground: #EFF4F8;
-  --sidebar-primary: #4B6EF5;
-  --sidebar-primary-foreground: #FFFFFF;
-  --sidebar-accent: #1F2B38;
-  --sidebar-accent-foreground: #EFF4F8;
-  --sidebar-border: #263342;
+  --chart-5: #B5A497;
+  --sidebar: #1B1512;
+  --sidebar-foreground: #F5ECE2;
+  --sidebar-primary: #F5ECE2;
+  --sidebar-primary-foreground: #171210;
+  --sidebar-accent: #2D231E;
+  --sidebar-accent-foreground: #F5ECE2;
+  --sidebar-border: #382C26;
   --sidebar-ring: #7B9BFF;
+
+  /* Semantic status tokens (dark) */
+  --status-good: #4CC38A;
+  --status-good-bg: rgba(76, 195, 138, 0.12);
+  --status-good-border: rgba(76, 195, 138, 0.32);
+  --status-warn: #E5A54B;
+  --status-warn-bg: rgba(229, 165, 75, 0.12);
+  --status-warn-border: rgba(229, 165, 75, 0.32);
+  --status-danger: #F07067;
+  --status-danger-bg: rgba(240, 112, 103, 0.12);
+  --status-danger-border: rgba(240, 112, 103, 0.32);
+  --status-info: #7B9BFF;
+  --status-info-bg: rgba(123, 155, 255, 0.12);
+  --status-info-border: rgba(123, 155, 255, 0.32);
+  --status-accent: #F39675;
 }
 
 @layer base {
@@ -128,7 +171,8 @@
   a:focus-visible,
   button:focus-visible,
   input:focus-visible,
-  summary:focus-visible {
+  summary:focus-visible,
+  [role="tab"]:focus-visible {
     outline: 2px solid var(--ring);
     outline-offset: 2px;
   }
@@ -145,7 +189,7 @@
   }
 }
 
-/* Warm editorial paper texture for the landing page */
+/* Warm editorial paper texture */
 .paper-grain {
   background-image: radial-gradient(rgba(48, 34, 28, 0.045) 0.75px, transparent 0.75px);
   background-size: 14px 14px;

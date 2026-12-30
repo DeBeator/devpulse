@@ -1,8 +1,16 @@
 'use client'
 
 import { useState } from 'react'
-import { Button } from '@/components/ui/button'
-import { Shield, ShieldAlert, ShieldCheck, RefreshCw, AlertTriangle } from 'lucide-react'
+import {
+  AlertCircle,
+  AlertTriangle,
+  Clock,
+  RefreshCw,
+  Shield,
+  ShieldAlert,
+  ShieldCheck,
+} from 'lucide-react'
+import { AppStatePanel, SeverityBadge } from '@/components/app/status-badge'
 import { formatUtcDateTime } from '@/lib/utils'
 
 interface Finding {
@@ -29,13 +37,6 @@ interface SecurityPanelProps {
   initialScans: Scan[]
 }
 
-const severityColors: Record<string, string> = {
-  critical: 'bg-red-500/10 text-red-500 border-red-500/20',
-  high: 'bg-orange-500/10 text-orange-500 border-orange-500/20',
-  medium: 'bg-yellow-500/10 text-yellow-500 border-yellow-500/20',
-  low: 'bg-blue-500/10 text-blue-500 border-blue-500/20',
-}
-
 export default function SecurityPanel({
   repositoryId,
   initialFindings,
@@ -53,7 +54,6 @@ export default function SecurityPanel({
     is_partial: boolean
     cap_reason: string | null
   } | null>(null)
-
   const [queuedNotice, setQueuedNotice] = useState<string | null>(null)
 
   async function runScan() {
@@ -111,123 +111,146 @@ export default function SecurityPanel({
   const capReason = lastResult?.cap_reason ?? lastScan?.cap_reason
 
   return (
-    <div className="space-y-4">
-      <div className="flex items-center justify-between">
-        <div className="flex items-center gap-2">
+    <div className="space-y-5">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-border">
+        <div className="flex items-start gap-2.5">
           {findings.length === 0 ? (
-            <ShieldCheck className="h-5 w-5 text-green-500" />
+            <ShieldCheck className="h-5 w-5 text-status-good shrink-0 mt-0.5" aria-hidden="true" />
           ) : (
-            <ShieldAlert className="h-5 w-5 text-red-500" />
+            <ShieldAlert className="h-5 w-5 text-status-danger shrink-0 mt-0.5" aria-hidden="true" />
           )}
-          <span className="text-sm font-medium">
-            {findings.length === 0
-              ? 'No open findings'
-              : `${findings.length} open finding${findings.length > 1 ? 's' : ''}`}
-          </span>
+          <div>
+            <h2 className="font-serif text-xl font-normal">
+              {findings.length === 0
+                ? 'No open secret findings'
+                : `${findings.length} open secret finding${findings.length > 1 ? 's' : ''}`}
+            </h2>
+            {lastScan && !lastResult && (
+              <p className="text-xs font-mono text-muted-foreground mt-0.5">
+                Last scan:{' '}
+                {lastScan.completed_at
+                  ? formatUtcDateTime(lastScan.completed_at)
+                  : lastScan.status === 'failed'
+                    ? 'Failed'
+                    : 'In progress'}{' '}
+                · {lastScan.files_scanned ?? 0} files · {lastScan.findings_count ?? 0} findings
+              </p>
+            )}
+          </div>
         </div>
-        <Button
-          size="sm"
-          variant="outline"
+        <button
+          type="button"
           onClick={runScan}
           disabled={scanning}
+          className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium border border-border bg-background text-foreground hover:bg-accent/70 disabled:opacity-50 transition-colors self-start sm:self-auto shrink-0"
         >
-          <RefreshCw className={`h-3 w-3 mr-2 ${scanning ? 'animate-spin' : ''}`} />
-          {scanning ? 'Scanning...' : 'Run Scan'}
-        </Button>
+          <RefreshCw className={`h-3.5 w-3.5 ${scanning ? 'animate-spin' : ''}`} aria-hidden="true" />
+          {scanning ? 'Scanning…' : 'Run Scan'}
+        </button>
       </div>
 
       {showCappedBanner && (
-        <div className="rounded-md bg-amber-500/10 border border-amber-500/30 p-3 text-xs text-amber-700 dark:text-amber-300 flex items-start gap-2">
-          <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" />
-          <div>
-            <p className="font-medium">Partial scan — coverage was capped</p>
-            <p className="mt-0.5">
-              {capReason ?? 'Some files were skipped due to file count or size limits.'}{' '}
-              Existing open findings were preserved until a complete scan runs.
-            </p>
-          </div>
-        </div>
+        <AppStatePanel
+          tone="warn"
+          icon={<AlertTriangle className="h-4 w-4 text-status-warn" aria-hidden="true" />}
+          title="Partial scan — coverage was capped"
+          description={`${capReason ?? 'Some files were skipped due to file count or size limits.'} Existing open findings were preserved until a complete scan runs.`}
+        />
       )}
 
       {queuedNotice && (
-        <div className="rounded-md bg-primary/5 border border-primary/20 p-3 text-xs text-muted-foreground">
-          {queuedNotice}
-        </div>
+        <AppStatePanel
+          tone="info"
+          icon={<Clock className="h-4 w-4 text-status-info" aria-hidden="true" />}
+          title="Scan queued"
+          description={queuedNotice}
+        />
       )}
 
       {lastResult && (
-        <div className="rounded-md bg-primary/5 border border-primary/20 p-3 text-sm space-y-1">
-          <p className="font-medium">
-            {lastResult.is_partial ? 'Partial scan finished' : 'Scan complete'}
-          </p>
-          <p className="text-muted-foreground">
-            {lastResult.files_scanned} files scanned ·{' '}
-            {lastResult.findings_count} finding{lastResult.findings_count !== 1 ? 's' : ''} ·{' '}
-            Security score: {lastResult.security_score}/100
-          </p>
-        </div>
+        <AppStatePanel
+          tone={lastResult.is_partial ? 'warn' : 'good'}
+          icon={<ShieldCheck className="h-4 w-4 text-status-good" aria-hidden="true" />}
+          title={lastResult.is_partial ? 'Partial scan finished' : 'Scan complete'}
+          description={`${lastResult.files_scanned} files scanned · ${lastResult.findings_count} finding${lastResult.findings_count !== 1 ? 's' : ''} · Security score: ${lastResult.security_score}/100`}
+        />
       )}
 
-      {lastScan && !lastResult && (
-        <p className="text-xs text-muted-foreground">
-          Last scan:{' '}
-          {lastScan.completed_at
-            ? formatUtcDateTime(lastScan.completed_at)
-            : lastScan.status === 'failed'
-              ? 'Failed'
-              : 'In progress'}{' '}
-          · {lastScan.files_scanned ?? 0} files · {lastScan.findings_count ?? 0} findings
-        </p>
+      {error && (
+        <AppStatePanel
+          tone="danger"
+          icon={<AlertCircle className="h-4 w-4 text-status-danger" aria-hidden="true" />}
+          title="Scan could not be started"
+          description={error}
+          action={
+            <button
+              type="button"
+              onClick={runScan}
+              className="px-3 py-1.5 text-xs font-medium border border-border bg-card hover:bg-accent/70 transition-colors"
+            >
+              Retry
+            </button>
+          }
+        />
       )}
-
-      {error && <p className="text-sm text-destructive">{error}</p>}
 
       {findings.length === 0 && !scanning ? (
-        <div className="flex flex-col items-center justify-center py-8 gap-2">
-          <Shield className="h-8 w-8 text-muted-foreground" />
-          <p className="text-sm text-muted-foreground">
-            {scans.length === 0
-              ? 'Run a scan to check for exposed secrets.'
-              : 'No open security findings.'}
-          </p>
-        </div>
+        <AppStatePanel
+          tone="neutral"
+          icon={<Shield className="h-4 w-4 text-muted-foreground" aria-hidden="true" />}
+          title={scans.length === 0 ? 'Not scanned yet' : 'No exposed secrets detected'}
+          description={
+            scans.length === 0
+              ? 'Run a Vaultless scan to check repository files in memory for exposed keys and credentials.'
+              : 'Your latest completed Vaultless scan found no open secret findings.'
+          }
+          action={
+            scans.length === 0 ? (
+              <button
+                type="button"
+                onClick={runScan}
+                className="px-3 py-1.5 text-xs font-medium bg-primary text-primary-foreground hover:opacity-90 transition-opacity"
+              >
+                Run first scan
+              </button>
+            ) : undefined
+          }
+        />
       ) : (
-        <div className="space-y-2">
+        <ul className="divide-y divide-border border-t border-b border-border">
           {findings.map((finding, i) => (
-            <div
+            <li
               key={finding.id ?? i}
-              className="p-3 rounded-lg border bg-card space-y-1.5"
+              className="py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
             >
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-sm font-medium">{finding.secret_type}</span>
-                <span
-                  className={`inline-flex items-center px-2 py-0.5 rounded text-xs font-medium border ${
-                    severityColors[finding.severity] ?? severityColors.low
-                  }`}
-                >
-                  {finding.severity}
-                </span>
+              <div className="min-w-0 space-y-1">
+                <p className="text-sm font-medium text-foreground">
+                  {finding.secret_type}
+                </p>
+                <p className="text-xs text-muted-foreground font-mono break-all">
+                  {finding.file_path}
+                  {finding.line_number ? `:${finding.line_number}` : ''}
+                </p>
               </div>
-              <p className="text-xs text-muted-foreground font-mono">
-                {finding.file_path}
-                {finding.line_number ? `:${finding.line_number}` : ''}
-              </p>
-            </div>
+              <div className="shrink-0">
+                <SeverityBadge severity={finding.severity} />
+              </div>
+            </li>
           ))}
-        </div>
+        </ul>
       )}
 
-      <p className="text-xs text-muted-foreground border-t pt-3">
-        Security scanning powered by{' '}
+      <p className="text-xs text-muted-foreground pt-2">
+        Secret scanning powered by{' '}
         <a
           href="https://github.com/1FarukDev/Vaultless"
           target="_blank"
           rel="noopener noreferrer"
-          className="underline hover:text-foreground"
+          className="underline text-foreground hover:text-status-info"
         >
           Vaultless
         </a>{' '}
-        by FarukDev. Source lines are never stored or displayed.
+        by FarukDev. Repository files are read in memory and source lines are never stored or displayed.
       </p>
     </div>
   )

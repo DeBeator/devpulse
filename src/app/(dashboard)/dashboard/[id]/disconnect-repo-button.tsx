@@ -2,7 +2,6 @@
 
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
-import { Button } from '@/components/ui/button'
 
 export default function DisconnectRepoButton({
   repositoryId,
@@ -41,43 +40,42 @@ export default function DisconnectRepoButton({
 
   if (!confirming) {
     return (
-      <Button
-        size="sm"
-        variant="outline"
-        className="text-destructive border-destructive/40 hover:bg-destructive/10"
+      <button
+        type="button"
         onClick={() => setConfirming(true)}
+        className="inline-flex items-center px-3 py-1.5 text-xs font-medium border border-status-danger-border text-status-danger bg-card hover:bg-status-danger-bg transition-colors"
       >
         Disconnect
-      </Button>
+      </button>
     )
   }
 
   return (
-    <div className="rounded-md border border-destructive/40 bg-destructive/5 p-3 space-y-2 text-xs">
-      <p className="font-medium text-destructive">
+    <div className="border border-status-danger-border bg-status-danger-bg p-3.5 space-y-2 text-xs">
+      <p className="font-medium text-status-danger">
         Disconnect {repoFullName}?
       </p>
-      <p className="text-muted-foreground">
+      <p className="text-muted-foreground leading-relaxed">
         This permanently deletes all synced commits, pull requests, issues, health scores, security findings, fix tasks, and shared client reports for this repository.
       </p>
-      {error && <p className="text-destructive">{error}</p>}
-      <div className="flex items-center gap-2 pt-1">
-        <Button
-          size="sm"
-          variant="destructive"
+      {error && <p className="text-status-danger">{error}</p>}
+      <div className="flex items-center gap-2 pt-1 flex-wrap">
+        <button
+          type="button"
           disabled={deleting}
           onClick={handleDisconnect}
+          className="px-3 py-1.5 font-medium bg-status-danger text-white hover:opacity-90 disabled:opacity-50 transition-opacity"
         >
-          {deleting ? 'Deleting...' : 'Confirm disconnect'}
-        </Button>
-        <Button
-          size="sm"
-          variant="outline"
+          {deleting ? 'Deleting…' : 'Confirm disconnect'}
+        </button>
+        <button
+          type="button"
           disabled={deleting}
           onClick={() => setConfirming(false)}
+          className="px-3 py-1.5 font-medium border border-border bg-card text-foreground hover:bg-accent/70 disabled:opacity-50 transition-colors"
         >
           Cancel
-        </Button>
+        </button>
       </div>
     </div>
   )
