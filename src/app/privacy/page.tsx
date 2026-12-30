@@ -1,79 +1,136 @@
 import type { Metadata } from 'next'
 import Link from 'next/link'
+import ThemeToggle from '@/components/theme-toggle'
+import { DevPulseLogoMark } from '@/components/landing/hero-illustrations'
+import { PageHeader } from '@/components/app/page-header'
+import { SectionMarker } from '@/components/app/section-marker'
 
 export const metadata: Metadata = {
-  title: 'Privacy Policy (Draft)',
-  description: 'How DevPulse collects, processes, stores, and deletes repository and account data.',
+  title: 'Privacy Policy',
+  description:
+    'Exact data DevPulse reads, stores, shares, and deletes based on the current codebase.',
 }
 
 export default function PrivacyPage() {
   return (
     <div className="min-h-screen bg-background text-foreground">
-      <header className="border-b border-border">
-        <div className="max-w-3xl mx-auto px-6 h-14 flex items-center justify-between">
-          <Link href="/" className="font-semibold text-sm">
-            DevPulse
+      <header className="border-b border-border bg-card/80">
+        <div className="max-w-4xl mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-4">
+          <Link
+            href="/"
+            className="inline-flex items-center gap-2 min-h-[44px] text-foreground"
+          >
+            <DevPulseLogoMark className="h-4 w-4" />
+            <span className="font-serif text-xl font-medium tracking-tight">
+              DevPulse
+            </span>
           </Link>
-          <Link href="/terms" className="text-xs text-muted-foreground hover:text-foreground">
-            Terms
-          </Link>
+          <div className="flex items-center gap-2">
+            <Link
+              href="/terms"
+              className="inline-flex items-center min-h-[44px] px-2 text-xs font-mono text-muted-foreground hover:text-foreground"
+            >
+              Terms
+            </Link>
+            <ThemeToggle />
+          </div>
         </div>
       </header>
 
-      <main className="max-w-3xl mx-auto px-6 py-12 space-y-8 text-sm leading-relaxed">
-        <div className="space-y-2 border-b border-border pb-6">
-          <p className="text-xs text-[#A86400] dark:text-[#E5A54B] font-medium">
-            Draft for legal review
-          </p>
-          <h1 className="text-3xl font-semibold tracking-tight">Privacy Policy</h1>
-          <p className="text-muted-foreground">
-            This document describes the exact data DevPulse reads, stores, shares, and deletes based on the current application code.
-          </p>
+      <main className="max-w-4xl mx-auto px-4 sm:px-6 py-10 space-y-8 text-sm leading-relaxed">
+        <PageHeader
+          marker="Draft for legal review"
+          title="Privacy Policy"
+          description="This policy describes the exact data DevPulse reads, stores, sends to third-party services, shares in client reports, and deletes based on the current application code."
+        />
+
+        <div className="border-t border-b border-border divide-y divide-border bg-card">
+          <section className="p-5 sm:p-6 space-y-2">
+            <SectionMarker>01 · Account &amp; preferences</SectionMarker>
+            <h2 className="font-serif text-xl font-light">Account data</h2>
+            <p className="text-muted-foreground">
+              When you sign in with GitHub via Supabase Auth, DevPulse stores your user ID, email address, display name, avatar URL, weekly email digest preference, first-run checklist dismissal timestamp, numeric GitHub user ID, and GitHub username. DevPulse does not store long-lived GitHub OAuth repository access tokens in the database; a short-lived HTTP-only session cookie is used only to verify which installations and repositories your GitHub user can access.
+            </p>
+          </section>
+
+          <section className="p-5 sm:p-6 space-y-2">
+            <SectionMarker>02 · GitHub App &amp; synced metadata</SectionMarker>
+            <h2 className="font-serif text-xl font-light">
+              Read-only GitHub App permissions
+            </h2>
+            <p className="text-muted-foreground">
+              DevPulse uses a read-only GitHub App requesting Metadata, Contents, Pull requests, Issues, and Email addresses (all read-only). Short-lived installation tokens are minted on the server during syncs, scans, and access checks and are not persisted. For connected repositories, DevPulse stores repository metadata (name, description, default branch, README presence, installation ID, client assignment), commit summaries (SHA, headline, counts, timestamps), pull request and issue metadata (including review/approval counts and diff counts), release tags, contributor counts, health scores, insights, fix tasks, sync job logs, and webhook delivery IDs.
+            </p>
+          </section>
+
+          <section className="p-5 sm:p-6 space-y-2">
+            <SectionMarker>03 · Vaultless secret scanning</SectionMarker>
+            <h2 className="font-serif text-xl font-light">
+              In-memory secret scanning
+            </h2>
+            <p className="text-muted-foreground">
+              Secret scanning is powered by{' '}
+              <a
+                href="https://github.com/1FarukDev/Vaultless"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="underline text-foreground hover:text-status-info"
+              >
+                Vaultless by FarukDev
+              </a>
+              . During a scan, eligible text files under 200KB are fetched from GitHub and scanned in memory, then discarded. Source code files are never stored. DevPulse saves only the file path, line number, secret type, severity, and scan coverage status — source lines and secret values are never stored or returned.
+            </p>
+          </section>
+
+          <section className="p-5 sm:p-6 space-y-2">
+            <SectionMarker>04 · Clients &amp; shareable reports</SectionMarker>
+            <h2 className="font-serif text-xl font-light">
+              Clients and frozen report snapshots
+            </h2>
+            <p className="text-muted-foreground">
+              You may create client records (client name and repository assignments), draft monthly reports with an optional maintainer note, and approve reports to freeze a redacted snapshot. Both single-repository links (<code className="font-mono text-xs">/report/[token]</code>) and monthly client links (<code className="font-mono text-xs">/report/client/[token]</code>) use unguessable 32-byte tokens, expire automatically, can be revoked immediately, and include <code className="font-mono text-xs">noindex, nofollow</code> metadata. Shared reports and snapshots exclude secret values, file paths of security findings, commit messages, and contributor email addresses. If your GitHub access to a repository is revoked, that repository is cut off from single-repo links and automatically stripped from monthly snapshots.
+            </p>
+          </section>
+
+          <section className="p-5 sm:p-6 space-y-2">
+            <SectionMarker>05 · Third-party processors</SectionMarker>
+            <h2 className="font-serif text-xl font-light">
+              What is sent to third parties
+            </h2>
+            <ul className="list-disc pl-5 space-y-1.5 text-muted-foreground">
+              <li>
+                <strong className="text-foreground font-medium">Supabase:</strong>{' '}
+                authentication and PostgreSQL storage with row-level security on every table.
+              </li>
+              <li>
+                <strong className="text-foreground font-medium">Vercel:</strong>{' '}
+                application hosting and serverless function execution.
+              </li>
+              <li>
+                <strong className="text-foreground font-medium">Google Gemini (optional):</strong>{' '}
+                only when you send a prompt in the repository AI assistant. DevPulse sends your prompt, recent chat turns, repository name/description, health scores, active insights, and aggregate counts. Source code and secret values are never sent.
+              </li>
+              <li>
+                <strong className="text-foreground font-medium">Resend (optional):</strong>{' '}
+                only if you opt into the weekly email digest. DevPulse sends your account email address and weekly repository summary. Every digest includes a one-click unsubscribe link.
+              </li>
+            </ul>
+          </section>
+
+          <section className="p-5 sm:p-6 space-y-2">
+            <SectionMarker>06 · Deletion</SectionMarker>
+            <h2 className="font-serif text-xl font-light">
+              Deleting clients, repositories, or your account
+            </h2>
+            <p className="text-muted-foreground">
+              Deleting a client removes the client and its monthly report drafts/links while keeping your connected repositories intact. Disconnecting a repository immediately deletes all synced metrics, scores, findings, fix tasks, and share links for that repository. Deleting your account in{' '}
+              <Link href="/dashboard/settings" className="underline text-foreground">
+                Settings
+              </Link>{' '}
+              permanently deletes your profile, clients, repositories, reports, and all associated rows.
+            </p>
+          </section>
         </div>
-
-        <section className="space-y-2">
-          <h2 className="text-base font-semibold">1. Account data</h2>
-          <p className="text-muted-foreground">
-            When you sign in with GitHub via Supabase Auth, DevPulse stores your user ID, email address, display name, avatar URL, GitHub numeric user ID, and GitHub username. DevPulse does not store long-lived GitHub OAuth repository tokens.
-          </p>
-        </section>
-
-        <section className="space-y-2">
-          <h2 className="text-base font-semibold">2. GitHub App permissions and repository metadata</h2>
-          <p className="text-muted-foreground">
-            Repository access uses a read-only GitHub App with Metadata, Contents, Pull requests, and Issues (read-only) permissions. Short-lived installation tokens are minted on the server per sync or scan and are not persisted to the database. DevPulse stores repository metadata, commit headlines/SHAs/stats/timestamps, pull request and issue metadata, release tags, contributor counts, health scores, insights, and fix tasks.
-          </p>
-        </section>
-
-        <section className="space-y-2">
-          <h2 className="text-base font-semibold">3. Secret scanning (Vaultless)</h2>
-          <p className="text-muted-foreground">
-            During a security scan powered by Vaultless by FarukDev, eligible text files under 200KB are fetched from GitHub and scanned in memory. Source files are not saved. Only the file path, line number, secret type, and severity are stored — source lines and secret values are never stored or returned.
-          </p>
-        </section>
-
-        <section className="space-y-2">
-          <h2 className="text-base font-semibold">4. Third-party processors</h2>
-          <ul className="list-disc pl-5 space-y-1 text-muted-foreground">
-            <li>Supabase: authentication and PostgreSQL storage with row-level security.</li>
-            <li>Google Gemini (optional): if you send a message in the AI assistant, DevPulse sends your prompt, recent chat turns, repository name/description, health scores, active insights, and aggregate counts. Source code and secret values are never sent.</li>
-            <li>Resend (optional): if you opt into the weekly email digest, DevPulse sends your email address and weekly repository summary to Resend. Every email includes a one-click unsubscribe link.</li>
-          </ul>
-        </section>
-
-        <section className="space-y-2">
-          <h2 className="text-base font-semibold">5. Shareable client reports</h2>
-          <p className="text-muted-foreground">
-            Client report links are opt-in, use unguessable tokens, expire automatically, can be revoked at any time, and are served with noindex metadata. They exclude secret values, file paths of findings, commit messages, and contributor email addresses.
-          </p>
-        </section>
-
-        <section className="space-y-2">
-          <h2 className="text-base font-semibold">6. Deletion</h2>
-          <p className="text-muted-foreground">
-            You can disconnect any repository to immediately delete all stored data for that repository, or delete your entire account and all associated records from Settings.
-          </p>
-        </section>
       </main>
     </div>
   )

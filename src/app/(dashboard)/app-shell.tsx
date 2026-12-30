@@ -20,6 +20,13 @@ interface AppShellProps {
 
 function getHeaderBreadcrumb(pathname: string): Array<{ label: string; href?: string }> {
   if (pathname === '/dashboard') return [{ label: 'Overview' }]
+  if (pathname === '/dashboard/clients') return [{ label: 'Clients' }]
+  if (pathname.startsWith('/dashboard/clients/')) {
+    return [
+      { label: 'Clients', href: '/dashboard/clients' },
+      { label: 'Client' },
+    ]
+  }
   if (pathname === '/repositories') return [{ label: 'Repositories' }]
   if (pathname === '/dashboard/analytics') return [{ label: 'Analytics' }]
   if (pathname === '/dashboard/security') return [{ label: 'Security' }]

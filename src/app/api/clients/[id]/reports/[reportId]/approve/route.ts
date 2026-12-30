@@ -1,0 +1,111 @@
+import { createClient } from '@/lib/supabase/server'
+import { createServiceClient } from '@/lib/supabase/service'
+import { randomBytes } from 'crypto'
+import { NextRequest, NextResponse } from 'next/server'
+import { loadClientMonthlySnapshot } from '@/lib/reports/load-client-monthly-data'
+
+export async function POST(
+  request: NextRequest,
+  { params }: { params: Promise<{ id: string; reportId: string }> }
+) {
+  try {
+    const { id: clientId, reportId } = await params
+    const supabase = await createClient()
+    const {
+      data: { user },
+      error: authError,
+    } = await supabase.auth.getUser()
+
+    if (authError || !user) {
+      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+    }
+
+    const serviceClient = createServiceClient()
+    const [clientRes, reportRes] = await Promise.all([
+      serviceClient
+        .from('clients')
+        .select('id, name')
+        .eq('id', clientId)
+        .eq('user_id', user.id)
+        .maybeSingle(),
+      serviceClient
+        .from('monthly_client_reports')
+        .select('id, status, period_month, maintainer_note')
+        .eq('id', reportId)
+        .eq('client_id', clientId)
+        .eq('user_id', user.id)
+        .maybeSingle(),
+    ])
+
+    if (!clientRes.data || !reportRes.data) {
+      return NextResponse.json({ error: 'Report not found' }, { status: 404 })
+    }
+
+    if (reportRes.data.status !== 'draft') {
+      return NextResponse.json(
+        { error: 'Only draft reports can be approved' },
+        { status: 400 }
+      )
+    }
+
+    const body = (await request.json().catch(() => ({}))) as {
+      expires_in_days?: number
+      maintainer_note?: string
+    }
+
+    const days = Math.min(Math.max(Number(body.expires_in_days) || 30, 1), 90)
+    const now = new Date()
+    const expiresAt = new Date(
+      now.getTime() + days * 24 * 60 * 60 * 1000
+    ).toISOString()
+    const approvedAt = now.toISOString()
+    const token = randomBytes(32).toString('hex')
+    const finalNote =
+      typeof body.maintainer_note === 'string'
+        ? body.maintainer_note.trim().slice(0, 2000)
+        : reportRes.data.maintainer_note
+
+    // Freeze immutable redacted snapshot at approval time
+    const snapshot = await loadClientMonthlySnapshot(serviceClient, {
+      userId: user.id,
+      clientId,
+      clientName: clientRes.data.name,
+      periodMonth: reportRes.data.period_month,
+      maintainerNote: finalNote,
+      generatedAt: approvedAt,
+      expiresAt,
+    })
+
+    const { data: approved, error } = await serviceClient
+      .from('monthly_client_reports')
+      .update({
+        status: 'approved',
+        maintainer_note: finalNote,
+        snapshot_json: snapshot,
+        token,
+        approved_at: approvedAt,
+        expires_at: expiresAt,
+        updated_at: approvedAt,
+      })
+      .eq('id', reportId)
+      .eq('client_id', clientId)
+      .eq('user_id', user.id)
+      .select('id, period_month, status, maintainer_note, snapshot_json, token, approved_at, expires_at, revoked_at, created_at, updated_at')
+      .single()
+
+    if (error) {
+      return NextResponse.json({ error: error.message }, { status: 500 })
+    }
+
+    return NextResponse.json({
+      report: approved,
+      share_path: `/report/client/${token}`,
+    })
+  } catch (error) {
+    console.error('Approve client report error:', error)
+    return NextResponse.json(
+      { error: 'Failed to approve report' },
+      { status: 500 }
+    )
+  }
+}
