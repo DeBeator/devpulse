@@ -1,161 +1,422 @@
 import Link from 'next/link'
 import ThemeToggle from '@/components/theme-toggle'
 import ClientReportView from '@/components/client-report-view'
-import HeroSampleReport from '@/components/landing/hero-sample-report'
-import WeeklyLoopSection from '@/components/landing/weekly-loop'
-import ScoreWeightsSection from '@/components/landing/score-weights-section'
+import HeroWorkspacePreview from '@/components/landing/hero-workspace-preview'
+import LifecycleStepper from '@/components/landing/lifecycle-stepper'
 import AccessAndDataSection from '@/components/landing/access-and-data-section'
 import FaqSection from '@/components/landing/faq-section'
+import {
+  ChecklistStamp,
+  CurvedExploreArrow,
+  DevPulseLogoMark,
+  FooterEditorialGraphic,
+  NotebookStamp,
+  ScanShieldStamp,
+  ScoreGaugeStamp,
+} from '@/components/landing/hero-illustrations'
 import { DEMO_REPOSITORIES } from '@/lib/demo/sample-data'
 
 export default function LandingPage() {
   const sampleReport = DEMO_REPOSITORIES[0].report
 
   return (
-    <div className="min-h-screen bg-background text-foreground">
-      {/* Header */}
-      <header className="border-b border-border bg-background">
-        <div className="max-w-6xl mx-auto px-6 h-14 flex items-center justify-between gap-4">
-          <Link href="/" className="font-semibold text-base tracking-tight">
-            DevPulse
+    <div className="min-h-screen bg-[#FFF4E8] dark:bg-[#171210] text-[#2C1E18] dark:text-[#F5ECE2]">
+      {/* Top editorial announcement strip */}
+      <div className="bg-[#E575A8] dark:bg-[#B24778] text-[#2C1E18] dark:text-[#FFF4E8] px-4 py-2 text-xs">
+        <div className="max-w-6xl mx-auto flex items-center justify-center gap-2.5 flex-wrap text-center">
+          <span className="px-1.5 py-0.5 bg-[#FFF4E8] text-[#2C1E18] font-mono text-[10px] font-medium">
+            Live
+          </span>
+          <span className="font-medium">
+            Read-only GitHub App + Vaultless secret scanning for client repositories.
+          </span>
+          <Link
+            href="/demo"
+            className="underline underline-offset-4 hover:opacity-80 font-medium"
+          >
+            Try the interactive demo →
           </Link>
-          <nav className="flex items-center gap-4 text-sm">
+        </div>
+      </div>
+
+      {/* Sticky editorial header */}
+      <header className="sticky top-0 z-40 bg-[#FFF4E8]/95 dark:bg-[#171210]/95 backdrop-blur-sm border-b border-[#2C1E18]/15 dark:border-[#F5ECE2]/15">
+        <div className="max-w-6xl mx-auto px-6 h-16 flex items-center justify-between gap-4">
+          <div className="flex items-center gap-8">
             <Link
-              href="/demo"
-              className="text-muted-foreground hover:text-foreground transition-colors"
+              href="/"
+              className="flex items-center gap-2 text-[#2C1E18] dark:text-[#F5ECE2]"
             >
-              Demo
+              <DevPulseLogoMark className="h-5 w-5" />
+              <span className="font-serif text-2xl font-medium tracking-tight">
+                DevPulse
+              </span>
             </Link>
+
+            <nav
+              aria-label="Primary"
+              className="hidden md:flex items-center gap-6 text-sm text-[#5E4B41] dark:text-[#B5A497]"
+            >
+              <a href="#workspace" className="hover:text-[#2C1E18] dark:hover:text-[#F5ECE2] transition-colors">
+                Workspace
+              </a>
+              <a href="#report" className="hover:text-[#2C1E18] dark:hover:text-[#F5ECE2] transition-colors">
+                Client report
+              </a>
+              <a href="#workflow" className="hover:text-[#2C1E18] dark:hover:text-[#F5ECE2] transition-colors">
+                Workflow
+              </a>
+              <a href="#security" className="hover:text-[#2C1E18] dark:hover:text-[#F5ECE2] transition-colors">
+                Security
+              </a>
+              <a href="#faq" className="hover:text-[#2C1E18] dark:hover:text-[#F5ECE2] transition-colors">
+                FAQ
+              </a>
+            </nav>
+          </div>
+
+          <div className="flex items-center gap-2.5">
             <ThemeToggle />
             <Link
+              href="/demo"
+              className="hidden sm:inline-flex items-center px-3.5 py-2 text-xs font-medium border border-[#2C1E18] dark:border-[#F5ECE2]/60 text-[#2C1E18] dark:text-[#F5ECE2] hover:bg-[#E9D9C9]/60 dark:hover:bg-[#2A211D] transition-colors"
+            >
+              See the demo
+            </Link>
+            <Link
               href="/login"
-              className="px-3.5 py-1.5 font-medium bg-[#2447D8] text-white hover:bg-[#1D3AB5] transition-colors"
+              className="inline-flex items-center px-4 py-2 text-xs font-medium bg-[#2C1E18] dark:bg-[#F5ECE2] text-[#FFF4E8] dark:text-[#171210] hover:bg-[#433027] dark:hover:bg-[#E9D9C9] transition-colors"
             >
               Connect GitHub
             </Link>
-          </nav>
+          </div>
         </div>
       </header>
 
       <main>
-        {/* 1. Hero */}
-        <section className="py-12 md:py-16">
-          <div className="max-w-6xl mx-auto px-6 grid lg:grid-cols-12 gap-10 items-start">
-            <div className="lg:col-span-5 space-y-6">
-              <h1 className="text-4xl md:text-5xl font-semibold tracking-tight leading-[1.08]">
-                Know what to fix in every client repo.
-              </h1>
-              <p className="text-base text-muted-foreground leading-relaxed">
-                DevPulse turns GitHub activity and secret scans into a clear weekly fix list for each client repository, plus a redacted report you can send to the client.
-              </p>
-              <div className="flex items-center gap-3 flex-wrap pt-1">
-                <Link
-                  href="/login"
-                  className="px-5 py-2.5 text-sm font-medium bg-[#2447D8] text-white hover:bg-[#1D3AB5] transition-colors"
-                >
-                  Connect GitHub
-                </Link>
-                <Link
-                  href="/demo"
-                  className="px-5 py-2.5 text-sm font-medium border border-border text-foreground hover:bg-muted transition-colors"
-                >
-                  See the demo
-                </Link>
-              </div>
-              <p className="text-xs text-muted-foreground">
-                Read-only GitHub App. No source code stored.
-              </p>
-            </div>
+        {/* 1. Centered Editorial Hero */}
+        <section className="bg-[#FFF4E8] dark:bg-[#171210] paper-grain pt-14 pb-16 md:pt-20 md:pb-20">
+          <div className="max-w-5xl mx-auto px-6 text-center">
+            <h1 className="font-serif text-[2.65rem] sm:text-6xl md:text-[5rem] font-light tracking-[-0.035em] leading-[1.03] text-[#2C1E18] dark:text-[#F5ECE2]">
+              <span className="inline-flex items-center justify-center flex-wrap gap-x-3 gap-y-1">
+                <span>Know</span>
+                <NotebookStamp className="w-9 h-10 sm:w-12 sm:h-14 -my-1" />
+                <span>what to fix</span>
+                <ScanShieldStamp className="w-10 h-9 sm:w-14 sm:h-12 -my-1" />
+              </span>
+              <br />
+              <span className="inline-flex items-center justify-center flex-wrap gap-x-3 gap-y-1">
+                <span>in every client</span>
+                <ChecklistStamp className="w-9 h-9 sm:w-12 sm:h-12 -my-1" />
+                <span>repo.</span>
+                <ScoreGaugeStamp className="w-9 h-9 sm:w-12 sm:h-12 -my-1" />
+              </span>
+            </h1>
 
-            <div className="lg:col-span-7">
-              <HeroSampleReport />
-            </div>
-          </div>
-        </section>
+            <p className="mt-7 max-w-2xl mx-auto text-base sm:text-lg text-[#5E4B41] dark:text-[#B5A497] leading-relaxed">
+              DevPulse turns GitHub activity and Vaultless secret scans into a clear weekly fix list for each client repository, plus a redacted report you can send straight to the client.
+            </p>
 
-        {/* 2. The weekly loop */}
-        <WeeklyLoopSection />
-
-        {/* 3. A sample client report */}
-        <section className="border-t border-border py-14">
-          <div className="max-w-6xl mx-auto px-6 space-y-6">
-            <div className="max-w-2xl">
-              <h2 className="text-2xl font-semibold tracking-tight">
-                A report you can send straight to the client
-              </h2>
-              <p className="text-sm text-muted-foreground mt-2 leading-relaxed">
-                Share an expiring, revocable link showing the repository score, 5-week trend, completed work, and open maintenance items without exposing secrets or internal commit details.
-              </p>
-            </div>
-            <ClientReportView report={sampleReport} isSample />
-          </div>
-        </section>
-
-        {/* 4. What the score measures */}
-        <ScoreWeightsSection />
-
-        {/* 5. Access and data */}
-        <AccessAndDataSection />
-
-        {/* 6. FAQ */}
-        <FaqSection />
-
-        {/* Final CTA */}
-        <section className="border-t border-border py-16">
-          <div className="max-w-6xl mx-auto px-6 flex flex-col sm:flex-row sm:items-end justify-between gap-6">
-            <div className="max-w-xl space-y-2">
-              <h2 className="text-2xl font-semibold tracking-tight">
-                Check your client repositories in minutes.
-              </h2>
-              <p className="text-sm text-muted-foreground">
-                Try the interactive demo first or connect your GitHub account with the read-only App.
-              </p>
-            </div>
-            <div className="flex items-center gap-3 flex-wrap">
+            <div className="mt-8 flex items-center justify-center gap-3 flex-wrap">
               <Link
                 href="/login"
-                className="px-5 py-2.5 text-sm font-medium bg-[#2447D8] text-white hover:bg-[#1D3AB5] transition-colors"
+                className="px-6 py-3 text-sm font-medium bg-[#2C1E18] dark:bg-[#F5ECE2] text-[#FFF4E8] dark:text-[#171210] hover:bg-[#433027] dark:hover:bg-[#E9D9C9] transition-colors"
               >
                 Connect GitHub
               </Link>
               <Link
                 href="/demo"
-                className="px-5 py-2.5 text-sm font-medium border border-border text-foreground hover:bg-muted transition-colors"
+                className="px-6 py-3 text-sm font-medium border border-[#2C1E18] dark:border-[#F5ECE2]/60 text-[#2C1E18] dark:text-[#F5ECE2] hover:bg-[#E9D9C9]/60 dark:hover:bg-[#2A211D] transition-colors"
               >
                 See the demo
               </Link>
+            </div>
+
+            <div className="mt-9 inline-flex items-center gap-2 text-xs font-medium text-[#5E4B41] dark:text-[#B5A497]">
+              <a
+                href="#workspace"
+                className="hover:text-[#2C1E18] dark:hover:text-[#F5ECE2] transition-colors"
+              >
+                Explore the fix list
+              </a>
+              <CurvedExploreArrow className="w-7 h-8 text-[#2C1E18]/70 dark:text-[#F5ECE2]/70 translate-y-2" />
+            </div>
+          </div>
+        </section>
+
+        {/* 2. Elevated Interactive Product Workspace (Warm Sand Band) */}
+        <section
+          id="workspace"
+          className="bg-[#E9D9C9] dark:bg-[#211A17] paper-grain py-14 md:py-20 border-t border-[#2C1E18]/12 dark:border-[#F5ECE2]/12"
+        >
+          <div className="max-w-6xl mx-auto px-6">
+            <HeroWorkspacePreview />
+          </div>
+        </section>
+
+        {/* 3. Terracotta-Framed Split Showcase: Sync + Redacted Client Report */}
+        <section
+          id="report"
+          className="bg-[#FFF4E8] dark:bg-[#171210] paper-grain py-20 md:py-24 border-t border-[#2C1E18]/12 dark:border-[#F5ECE2]/12"
+        >
+          <div className="max-w-6xl mx-auto px-6 space-y-10">
+            <div className="max-w-2xl mx-auto text-center space-y-4">
+              <div className="inline-flex items-center gap-2 px-2.5 py-1 bg-[#E9D9C9]/80 dark:bg-[#261E1A] border-l-2 border-[#E9673B] text-xs font-mono text-[#2C1E18] dark:text-[#F5ECE2]">
+                Client handoff, without exposing code
+              </div>
+              <h2 className="font-serif text-4xl sm:text-5xl font-light tracking-[-0.025em] leading-[1.06] text-[#2C1E18] dark:text-[#F5ECE2]">
+                Turn repo maintenance into a report clients can read.
+              </h2>
+              <p className="text-sm sm:text-base text-[#5E4B41] dark:text-[#B5A497] leading-relaxed">
+                Share an expiring, revocable, <code className="font-mono text-xs">noindex</code> link showing the score, 5-week trend, completed work, and open items — with secrets, finding file paths, commit messages, and emails stripped out.
+              </p>
+            </div>
+
+            {/* Terracotta showcase frame (Quotient-inspired) */}
+            <div className="relative bg-[#E9673B] p-4 sm:p-8 overflow-hidden">
+              {/* Subtle ASCII math/diff corner motif */}
+              <pre
+                aria-hidden="true"
+                className="hidden sm:block absolute top-3 right-5 text-[11px] leading-tight font-mono text-[#FFF4E8]/75 select-none pointer-events-none"
+              >
+{`+ - + ÷ = × + =
+  × + + = -   ÷ =
+  × + = - ÷ + × =`}
+              </pre>
+
+              <div className="grid lg:grid-cols-12 gap-5 items-stretch relative z-10">
+                {/* Left dark terminal-style sync & scan readout */}
+                <div className="lg:col-span-4 rounded-lg bg-[#1A1614] text-[#F5ECE2] border border-white/10 p-5 flex flex-col justify-between gap-6">
+                  <div className="space-y-4">
+                    <div className="flex items-center justify-between">
+                      <div className="flex items-center gap-1.5" aria-hidden="true">
+                        <span className="h-2.5 w-2.5 rounded-full bg-[#E9673B]" />
+                        <span className="h-2.5 w-2.5 rounded-full bg-[#E5D21A]" />
+                        <span className="h-2.5 w-2.5 rounded-full bg-[#117A37]" />
+                      </div>
+                      <span className="text-[11px] font-mono text-[#B5A497]">
+                        Sample worker log
+                      </span>
+                    </div>
+
+                    <div className="font-mono text-xs space-y-2.5 leading-relaxed">
+                      <p className="text-[#B5A497]">$ devpulse worker --repo northstar</p>
+                      <p className="text-[#4CC38A]">
+                        ✓ Installation token minted (read-only)
+                      </p>
+                      <p className="text-[#F5ECE2]">
+                        → Synced 30d commits, PR reviews, issues, README
+                      </p>
+                      <p className="text-[#F5ECE2]">
+                        → Vaultless scan complete (in memory, 0 files stored)
+                      </p>
+                      <p className="text-[#E5A54B]">
+                        ! 1 critical finding recorded (path + line only)
+                      </p>
+                      <p className="text-[#4CC38A]">
+                        ✓ Health score updated: 74 / 100 (+6)
+                      </p>
+                      <p className="text-[#7B9BFF]">
+                        ✓ Redacted client report ready (14d expiry)
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="pt-4 border-t border-white/10 flex items-center justify-between text-[11px] font-mono text-[#B5A497]">
+                    <span>Secret scanning: Vaultless</span>
+                    <span>by FarukDev</span>
+                  </div>
+                </div>
+
+                {/* Right real ClientReportView */}
+                <div className="lg:col-span-8 rounded-lg bg-[#FFFDF9] dark:bg-[#171210] text-[#2C1E18] dark:text-[#F5ECE2] p-3 sm:p-4 shadow-lg overflow-hidden">
+                  <ClientReportView report={sampleReport} isSample />
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* 4. Interactive Numbered Lifecycle (Warm Sand Band) */}
+        <LifecycleStepper />
+
+        {/* 5. Access & Data Offset-Shadow Editorial Cards (Warm Cream Band) */}
+        <AccessAndDataSection />
+
+        {/* 6. Editorial FAQ (Warm Sand Band) */}
+        <FaqSection />
+
+        {/* 7. Full-Width Cobalt CTA Band (Quotient signature) */}
+        <section className="relative bg-[#3D55C9] dark:bg-[#2C40A8] text-[#FFF4E8] py-20 md:py-24 overflow-hidden border-t border-[#2C1E18]/15">
+          {/* Left & right subtle ASCII clusters */}
+          <pre
+            aria-hidden="true"
+            className="hidden lg:block absolute left-6 bottom-12 text-xs leading-tight font-mono text-[#FFF4E8]/45 select-none pointer-events-none"
+          >
+{`+
+=
++ × =
+÷ × + -
++ × × + = -
+  ÷ + = × -`}
+          </pre>
+          <pre
+            aria-hidden="true"
+            className="hidden lg:block absolute right-6 top-20 text-xs leading-tight font-mono text-[#FFF4E8]/45 select-none pointer-events-none"
+          >
+{`    + - ÷
+  + × ÷ + =
+× + × + = ÷ +
+  - + ×   = =`}
+          </pre>
+
+          <div className="max-w-3xl mx-auto px-6 relative z-10 text-center space-y-8">
+            <h2 className="font-serif text-4xl sm:text-5xl md:text-6xl font-light tracking-[-0.03em] leading-[1.04]">
+              Which client repo needs a checkup?
+            </h2>
+
+            {/* Centered warm cream editorial action box */}
+            <div className="bg-[#FFF4E8] dark:bg-[#1A1513] text-[#2C1E18] dark:text-[#F5ECE2] p-6 sm:p-8 text-left shadow-[0_24px_50px_-20px_rgba(18,22,56,0.45)] space-y-6">
+              <p className="font-serif text-xl sm:text-2xl font-normal text-[#5E4B41] dark:text-[#B5A497]">
+                Connect your GitHub App for a real weekly fix list, or open the public demo with zero sign-in.
+              </p>
+
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pt-2 border-t border-[#2C1E18]/12 dark:border-[#F5ECE2]/12">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <Link
+                    href="/demo"
+                    className="px-3 py-1.5 text-xs border border-[#2C1E18]/25 dark:border-[#F5ECE2]/25 hover:border-[#2C1E18] dark:hover:border-[#F5ECE2] transition-colors"
+                  >
+                    Inspect sample fix list
+                  </Link>
+                  <Link
+                    href="/demo"
+                    className="px-3 py-1.5 text-xs border border-[#2C1E18]/25 dark:border-[#F5ECE2]/25 hover:border-[#2C1E18] dark:hover:border-[#F5ECE2] transition-colors"
+                  >
+                    Preview client report
+                  </Link>
+                </div>
+
+                <Link
+                  href="/login"
+                  className="inline-flex items-center justify-center px-5 py-2.5 text-xs font-medium bg-[#2C1E18] dark:bg-[#F5ECE2] text-[#FFF4E8] dark:text-[#171210] hover:bg-[#433027] dark:hover:bg-[#E9D9C9] transition-colors shrink-0"
+                >
+                  Connect GitHub →
+                </Link>
+              </div>
             </div>
           </div>
         </section>
       </main>
 
-      {/* Footer */}
-      <footer className="border-t border-border py-6">
-        <div className="max-w-6xl mx-auto px-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 text-xs text-muted-foreground">
-          <div className="flex items-center gap-4 flex-wrap">
-            <span className="font-medium text-foreground">DevPulse</span>
-            <Link href="/demo" className="hover:text-foreground">
-              Demo
-            </Link>
-            <Link href="/privacy" className="hover:text-foreground">
-              Privacy
-            </Link>
-            <Link href="/terms" className="hover:text-foreground">
-              Terms
-            </Link>
+      {/* 8. Editorial Footer */}
+      <footer className="bg-[#FFF4E8] dark:bg-[#171210] paper-grain pt-16 pb-10 border-t border-[#2C1E18]/15 dark:border-[#F5ECE2]/15">
+        <div className="max-w-6xl mx-auto px-6">
+          <div className="grid md:grid-cols-12 gap-10 pb-12 border-b border-[#2C1E18]/15 dark:border-[#F5ECE2]/15">
+            <div className="md:col-span-5 space-y-6">
+              <Link
+                href="/"
+                className="inline-flex items-center gap-2 text-[#2C1E18] dark:text-[#F5ECE2]"
+              >
+                <DevPulseLogoMark className="h-5 w-5" />
+                <span className="font-serif text-2xl font-medium tracking-tight">
+                  DevPulse
+                </span>
+              </Link>
+              <FooterEditorialGraphic className="w-56 sm:w-64 h-auto" />
+            </div>
+
+            <div className="md:col-span-7 grid grid-cols-2 sm:grid-cols-3 gap-8 text-sm">
+              <div className="space-y-3">
+                <p className="font-mono text-[11px] uppercase tracking-wider text-[#6B574C] dark:text-[#B5A497]">
+                  Product
+                </p>
+                <ul className="space-y-2 text-[#2C1E18] dark:text-[#F5ECE2]">
+                  <li>
+                    <Link href="/demo" className="hover:underline">
+                      Interactive demo
+                    </Link>
+                  </li>
+                  <li>
+                    <Link href="/login" className="hover:underline">
+                      Connect GitHub
+                    </Link>
+                  </li>
+                  <li>
+                    <a href="#workspace" className="hover:underline">
+                      Weekly fix list
+                    </a>
+                  </li>
+                  <li>
+                    <a href="#report" className="hover:underline">
+                      Client reports
+                    </a>
+                  </li>
+                </ul>
+              </div>
+
+              <div className="space-y-3">
+                <p className="font-mono text-[11px] uppercase tracking-wider text-[#6B574C] dark:text-[#B5A497]">
+                  Trust &amp; Data
+                </p>
+                <ul className="space-y-2 text-[#2C1E18] dark:text-[#F5ECE2]">
+                  <li>
+                    <a href="#security" className="hover:underline">
+                      GitHub App scopes
+                    </a>
+                  </li>
+                  <li>
+                    <Link href="/privacy" className="hover:underline">
+                      Privacy policy
+                    </Link>
+                  </li>
+                  <li>
+                    <Link href="/terms" className="hover:underline">
+                      Terms of service
+                    </Link>
+                  </li>
+                  <li>
+                    <a href="#faq" className="hover:underline">
+                      FAQ
+                    </a>
+                  </li>
+                </ul>
+              </div>
+
+              <div className="space-y-3">
+                <p className="font-mono text-[11px] uppercase tracking-wider text-[#6B574C] dark:text-[#B5A497]">
+                  Credits
+                </p>
+                <ul className="space-y-2 text-[#2C1E18] dark:text-[#F5ECE2]">
+                  <li>
+                    <a
+                      href="https://github.com/1FarukDev/Vaultless"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="hover:underline"
+                    >
+                      Vaultless by FarukDev
+                    </a>
+                  </li>
+                </ul>
+              </div>
+            </div>
           </div>
-          <span>
-            Secret scanning by{' '}
-            <a
-              href="https://github.com/1FarukDev/Vaultless"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="underline hover:text-foreground"
-            >
-              Vaultless
-            </a>{' '}
-            by FarukDev
-          </span>
+
+          <div className="pt-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 text-[11px] font-mono text-[#6B574C] dark:text-[#B5A497]">
+            <div className="flex items-center gap-4 flex-wrap">
+              <span>DEVPULSE</span>
+              <Link href="/privacy" className="hover:text-[#2C1E18] dark:hover:text-[#F5ECE2]">
+                PRIVACY
+              </Link>
+              <Link href="/terms" className="hover:text-[#2C1E18] dark:hover:text-[#F5ECE2]">
+                TERMS
+              </Link>
+            </div>
+            <div className="inline-flex items-center gap-2 px-2 py-0.5 bg-[#E9D9C9]/70 dark:bg-[#261E1A] border-l-2 border-[#E575A8] text-[#2C1E18] dark:text-[#F5ECE2]">
+              Secret scanning by Vaultless (FarukDev)
+            </div>
+          </div>
         </div>
       </footer>
     </div>

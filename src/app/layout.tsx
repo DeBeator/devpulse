@@ -1,5 +1,5 @@
 import type { Metadata } from 'next'
-import { Schibsted_Grotesk, JetBrains_Mono } from 'next/font/google'
+import { Schibsted_Grotesk, JetBrains_Mono, Newsreader } from 'next/font/google'
 import { ThemeProvider } from 'next-themes'
 import './globals.css'
 
@@ -12,6 +12,14 @@ const schibstedGrotesk = Schibsted_Grotesk({
 const jetbrainsMono = JetBrains_Mono({
   subsets: ['latin'],
   variable: '--font-mono',
+  display: 'swap',
+})
+
+const newsreader = Newsreader({
+  subsets: ['latin'],
+  weight: ['300', '400', '500', '600'],
+  style: ['normal', 'italic'],
+  variable: '--font-serif',
   display: 'swap',
 })
 
@@ -49,7 +57,7 @@ export default function RootLayout({
     <html
       lang="en"
       suppressHydrationWarning
-      className={`${schibstedGrotesk.variable} ${jetbrainsMono.variable}`}
+      className={`${schibstedGrotesk.variable} ${jetbrainsMono.variable} ${newsreader.variable}`}
     >
       <body className="font-sans antialiased bg-background text-foreground">
         <ThemeProvider
