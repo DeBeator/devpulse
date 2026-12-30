@@ -2,7 +2,6 @@
 
 import { useTheme } from 'next-themes'
 import { useSyncExternalStore } from 'react'
-import { Button } from '@/components/ui/button'
 import { Sun, Moon } from 'lucide-react'
 
 const emptySubscribe = () => () => {}
@@ -16,20 +15,23 @@ export default function ThemeToggle() {
   )
 
   if (!mounted) {
-    return <div className="h-8 w-8" aria-hidden="true" />
+    return <div className="h-11 w-11" aria-hidden="true" />
   }
 
   const isDark = resolvedTheme === 'dark'
 
   return (
-    <Button
-      variant="ghost"
-      size="icon"
-      className="h-8 w-8"
+    <button
+      type="button"
+      className="h-11 w-11 inline-flex items-center justify-center text-foreground hover:bg-accent/70 transition-colors"
       aria-label={isDark ? 'Switch to light theme' : 'Switch to dark theme'}
       onClick={() => setTheme(isDark ? 'light' : 'dark')}
     >
-      {isDark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
-    </Button>
+      {isDark ? (
+        <Sun className="h-4 w-4" aria-hidden="true" />
+      ) : (
+        <Moon className="h-4 w-4" aria-hidden="true" />
+      )}
+    </button>
   )
 }

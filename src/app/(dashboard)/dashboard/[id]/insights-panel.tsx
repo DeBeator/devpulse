@@ -3,6 +3,8 @@
 import { useState } from 'react'
 import { AlertCircle, Lightbulb, RefreshCw } from 'lucide-react'
 import { AppStatePanel, SeverityBadge } from '@/components/app/status-badge'
+import { SectionMarker } from '@/components/app/section-marker'
+import { EmptyState } from '@/components/app/empty-state'
 
 interface Insight {
   id: string
@@ -57,9 +59,12 @@ export default function InsightsPanel({
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-border">
-        <div className="space-y-1">
-          <h2 className="font-serif text-xl font-normal">Repository insights</h2>
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+        <div className="space-y-1.5">
+          <SectionMarker>Maintenance signals</SectionMarker>
+          <h2 className="font-serif text-2xl font-light tracking-[-0.015em]">
+            Repository insights
+          </h2>
           <div className="flex items-center gap-2 flex-wrap text-xs font-mono text-muted-foreground">
             <span>{ordered.length} active</span>
             {critical.length > 0 && (
@@ -79,7 +84,7 @@ export default function InsightsPanel({
           type="button"
           onClick={generateInsights}
           disabled={loading}
-          className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium border border-border bg-background text-foreground hover:bg-accent/70 disabled:opacity-50 transition-colors self-start sm:self-auto shrink-0"
+          className="inline-flex items-center justify-center gap-1.5 min-h-[44px] px-4 py-2 text-xs font-medium border border-border bg-card text-foreground hover:bg-accent/70 disabled:opacity-50 transition-colors self-start sm:self-auto shrink-0"
         >
           <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} aria-hidden="true" />
           {loading ? 'Generating…' : 'Generate Insights'}
@@ -96,7 +101,7 @@ export default function InsightsPanel({
             <button
               type="button"
               onClick={generateInsights}
-              className="px-3 py-1.5 text-xs font-medium border border-border bg-card hover:bg-accent/70 transition-colors"
+              className="min-h-[44px] px-4 py-2 text-xs font-medium border border-border bg-card hover:bg-accent/70 transition-colors"
             >
               Retry
             </button>
@@ -105,8 +110,8 @@ export default function InsightsPanel({
       )}
 
       {ordered.length === 0 ? (
-        <AppStatePanel
-          icon={<Lightbulb className="h-4 w-4 text-muted-foreground" aria-hidden="true" />}
+        <EmptyState
+          icon={<Lightbulb className="h-5 w-5 text-muted-foreground" aria-hidden="true" />}
           title="No active insights yet"
           description="Generate insights from your synced commits, pull requests, issues, and releases to surface maintenance recommendations."
           action={
@@ -114,16 +119,16 @@ export default function InsightsPanel({
               type="button"
               onClick={generateInsights}
               disabled={loading}
-              className="px-3 py-1.5 text-xs font-medium bg-primary text-primary-foreground hover:opacity-90 disabled:opacity-50 transition-opacity"
+              className="inline-flex items-center justify-center min-h-[44px] px-4 py-2 text-xs font-medium bg-primary text-primary-foreground hover:opacity-90 disabled:opacity-50 transition-opacity"
             >
               {loading ? 'Generating…' : 'Generate Insights'}
             </button>
           }
         />
       ) : (
-        <ul className="divide-y divide-border border-t border-b border-border">
+        <ul className="border-t border-b border-border divide-y divide-border bg-card">
           {ordered.map((insight, i) => (
-            <li key={insight.id ?? i} className="py-4 space-y-1.5">
+            <li key={insight.id ?? i} className="px-4 py-4 space-y-1.5">
               <div className="flex items-center gap-2 flex-wrap">
                 <SeverityBadge severity={insight.severity} />
                 <span className="text-xs font-mono text-muted-foreground">

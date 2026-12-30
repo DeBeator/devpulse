@@ -22,12 +22,16 @@ import ClientReportPanel from './client-report-panel'
 import DisconnectRepoButton from './disconnect-repo-button'
 import SyncRepoButton from './sync-repo-button'
 import RepoTabs, { parseRepoTab } from './repo-tabs'
-import AnimatedScore from '@/components/animated-score'
+import { PageHeader } from '@/components/app/page-header'
+import { SectionMarker } from '@/components/app/section-marker'
+import { ScoreNumeral } from '@/components/app/score-numeral'
+import { EmptyState } from '@/components/app/empty-state'
 import {
   AppStatePanel,
   getScoreMeta,
   SyncStatusBadge,
 } from '@/components/app/status-badge'
+import type { ClientReportData } from '@/lib/demo/sample-data'
 import { TASK_SEVERITY_ORDER, type TaskSeverity } from '@/lib/tasks/builder'
 import { GITHUB_USER_TOKEN_COOKIE } from '@/lib/github/user-installations'
 import { enforceUserRepoAccess } from '@/lib/github/repo-access'
@@ -125,7 +129,7 @@ export default async function RepositoryDetailPage({ params, searchParams }: Pro
     if (accessCheck.reason === 'token_expired') {
       return (
         <div className="max-w-xl mx-auto py-12">
-          <AppStatePanel
+          <EmptyState
             tone="warn"
             icon={<AlertTriangle className="h-5 w-5 text-status-warn" aria-hidden="true" />}
             title="GitHub session expired"
@@ -133,7 +137,7 @@ export default async function RepositoryDetailPage({ params, searchParams }: Pro
             action={
               <a
                 href={`/auth/login?next=${encodeURIComponent(`/dashboard/${id}`)}`}
-                className="inline-flex items-center px-4 py-2 text-xs font-medium bg-primary text-primary-foreground hover:opacity-90 transition-opacity"
+                className="inline-flex items-center justify-center min-h-[44px] px-4 py-2 text-xs font-medium bg-primary text-primary-foreground hover:opacity-90 transition-opacity"
               >
                 Sign in again
               </a>
@@ -146,15 +150,17 @@ export default async function RepositoryDetailPage({ params, searchParams }: Pro
     if (accessCheck.reason === 'revoked') {
       return (
         <div className="max-w-xl mx-auto py-12 space-y-4">
-          <AppStatePanel
+          <EmptyState
             tone="danger"
             icon={<ShieldOff className="h-5 w-5 text-status-danger" aria-hidden="true" />}
             title="Repository access revoked"
             description={`Your GitHub account no longer has access to ${repository.full_name}. Repository data and any shared client reports have been cut off.`}
-          />
-          <DisconnectRepoButton
-            repositoryId={id}
-            repoFullName={repository.full_name}
+            action={
+              <DisconnectRepoButton
+                repositoryId={id}
+                repoFullName={repository.full_name}
+              />
+            }
           />
         </div>
       )
@@ -167,8 +173,7 @@ export default async function RepositoryDetailPage({ params, searchParams }: Pro
       .select('*')
       .eq('repository_id', id)
       .order('calculated_at', { ascending: false })
-      .limit(1)
-      .maybeSingle(),
+      .limit(5),
     supabase
       .from('insights')
       .select('*')
@@ -198,7 +203,9 @@ export default async function RepositoryDetailPage({ params, searchParams }: Pro
       .order('created_at', { ascending: false }),
   ])
 
-  const healthScore = healthRes.data
+  const healthScores = healthRes.data ?? []
+  const healthScore = healthScores[0] ?? null
+  const previousScore = healthScores[1]?.overall ?? null
   const insightsData = insightsRes.data ?? []
   const securityScans = scansRes.data ?? []
   const initialReports = reportsRes.data ?? []
@@ -219,137 +226,187 @@ export default async function RepositoryDetailPage({ params, searchParams }: Pro
   )
 
   const openFixCount = initialTasks.filter((t) => t.status === 'open').length
-  const scoreMeta = getScoreMeta(healthScore?.overall)
+
+  // Build exact redacted ClientReportData matching /report/[token]
+  const fixedThisPeriod = initialTasks
+    .filter((t) => t.status === 'done')
+    .slice(0, 10)
+    .map((t) => ({
+      category: t.category.replace('_', ' '),
+      title:
+        t.category === 'security'
+          ? 'Resolved security scan finding'
+          : t.title,
+    }))
+
+  const previewOpenItems: ClientReportData['openItems'] = []
+  if (securityFindings.length > 0) {
+    const critCount = securityFindings.filter((f) => f.severity === 'critical').length
+    previewOpenItems.push({
+      severity: critCount > 0 ? 'critical' : 'high',
+      category: 'Security',
+      summary: `${securityFindings.length} open security finding${securityFindings.length === 1 ? '' : 's'} under review`,
+    })
+  }
+  for (const task of initialTasks) {
+    if (task.status !== 'open' || task.category === 'security') continue
+    previewOpenItems.push({
+      severity: task.severity as 'critical' | 'high' | 'medium' | 'low',
+      category: task.category.replace('_', ' '),
+      summary: task.title,
+    })
+  }
+
+  const trend = [...healthScores].reverse().map((s) => ({
+    date: new Date(s.calculated_at).toLocaleDateString('en-US', {
+      month: 'short',
+      day: 'numeric',
+      timeZone: 'UTC',
+    }),
+    score: s.overall,
+  }))
+
+  const previewReport: ClientReportData = {
+    repositoryName: repository.full_name,
+    generatedAt:
+      initialReports[0]?.created_at ??
+      healthScore?.calculated_at ??
+      repository.last_synced_at ??
+      repository.created_at,
+    expiresAt: initialReports[0]?.expires_at,
+    overallScore: healthScore?.overall ?? 0,
+    previousScore,
+    categories: [
+      { label: 'Activity', weight: 20, score: healthScore?.activity ?? 0 },
+      { label: 'Pull Requests', weight: 20, score: healthScore?.pull_requests ?? 0 },
+      { label: 'Security', weight: 20, score: healthScore?.security ?? null },
+      { label: 'Issues', weight: 15, score: healthScore?.issues ?? 0 },
+      { label: 'Releases', weight: 10, score: healthScore?.releases ?? 0 },
+      { label: 'Contributors', weight: 10, score: healthScore?.contributors ?? 0 },
+      { label: 'Documentation', weight: 5, score: healthScore?.documentation ?? 0 },
+    ],
+    trend,
+    fixedThisPeriod,
+    openItems: previewOpenItems.slice(0, 12),
+  }
+
+  const hasSyncBanners =
+    !repository.installation_id ||
+    repository.sync_status === 'queued' ||
+    repository.sync_status === 'syncing' ||
+    repository.sync_status === 'error'
 
   return (
     <div className="space-y-6">
-      {/* Repository Header */}
-      <header className="pb-5 border-b border-border space-y-4">
-        <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-5">
-          <div className="min-w-0 space-y-2">
-            <div className="flex items-center gap-3 flex-wrap">
-              <h1 className="font-serif text-3xl sm:text-4xl font-light tracking-[-0.02em] break-all">
-                {repository.full_name}
-              </h1>
-              <SyncStatusBadge status={repository.sync_status} />
-            </div>
-
-            {repository.description && (
-              <p className="text-sm text-muted-foreground max-w-2xl">
-                {repository.description}
-              </p>
+      {/* Repository Header (paper grain on header) */}
+      <PageHeader
+        marker="Repository"
+        title={repository.full_name}
+        badge={<SyncStatusBadge status={repository.sync_status} />}
+        description={repository.description ?? undefined}
+        meta={
+          <>
+            <span>
+              {repository.last_synced_at
+                ? `Last synced ${formatUtcDateTime(repository.last_synced_at)}`
+                : 'Not synced yet'}
+            </span>
+            {repository.language && (
+              <>
+                <span aria-hidden="true">·</span>
+                <span>{repository.language}</span>
+              </>
             )}
-
-            <div className="flex items-center gap-3 flex-wrap text-xs font-mono text-muted-foreground">
-              <span>
-                {repository.last_synced_at
-                  ? `Last synced ${formatUtcDateTime(repository.last_synced_at)}`
-                  : 'Not synced yet'}
-              </span>
-              {repository.language && (
-                <>
-                  <span aria-hidden="true">·</span>
-                  <span>{repository.language}</span>
-                </>
-              )}
-              {repository.default_branch && (
-                <>
-                  <span aria-hidden="true">·</span>
-                  <span>{repository.default_branch}</span>
-                </>
-              )}
-            </div>
-          </div>
-
-          {/* Score + Main Actions */}
-          <div className="flex flex-wrap items-center gap-4 lg:justify-end shrink-0">
-            <div className="flex items-baseline gap-2 pr-4 border-r border-border">
-              {healthScore ? (
-                <>
-                  <AnimatedScore
-                    score={healthScore.overall}
-                    className={`font-serif text-4xl font-normal tabular-nums ${scoreMeta.textClass}`}
-                  />
-                  <div className="text-xs">
-                    <span className="text-muted-foreground font-mono">/ 100</span>
-                    <p className={`font-mono text-[11px] ${scoreMeta.textClass}`}>
-                      {scoreMeta.label}
-                    </p>
-                  </div>
-                </>
-              ) : (
-                <span className="text-xs font-mono text-muted-foreground">
-                  Not scored yet
-                </span>
-              )}
-            </div>
-
-            <div className="flex items-start gap-2 flex-wrap">
-              <SyncRepoButton
-                repositoryId={id}
-                disabled={!repository.installation_id}
+            {repository.default_branch && (
+              <>
+                <span aria-hidden="true">·</span>
+                <span>{repository.default_branch}</span>
+              </>
+            )}
+          </>
+        }
+        actions={
+          <>
+            <div className="pr-3 mr-1 border-r border-border">
+              <ScoreNumeral
+                score={healthScore?.overall ?? null}
+                size="md"
+                showDenominator
               />
-              <HealthScoreActions repositoryId={id} compact />
-              <Link
-                href={`/dashboard/${id}/analytics`}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium border border-border bg-card text-foreground hover:bg-accent/70 transition-colors"
-              >
-                <BarChart2 className="h-3.5 w-3.5" aria-hidden="true" />
-                Analytics
-              </Link>
             </div>
-          </div>
-        </div>
+            <SyncRepoButton
+              repositoryId={id}
+              disabled={!repository.installation_id}
+            />
+            <HealthScoreActions repositoryId={id} compact />
+            <Link
+              href={`/dashboard/${id}/analytics`}
+              className="inline-flex items-center justify-center gap-1.5 min-h-[44px] px-3.5 py-2 text-xs font-medium border border-border bg-card text-foreground hover:bg-accent/70 transition-colors"
+            >
+              <BarChart2 className="h-3.5 w-3.5" aria-hidden="true" />
+              Analytics
+            </Link>
+          </>
+        }
+        banner={
+          hasSyncBanners ? (
+            <>
+              {!repository.installation_id && (
+                <AppStatePanel
+                  tone="warn"
+                  icon={<AlertTriangle className="h-4 w-4 text-status-warn" aria-hidden="true" />}
+                  title="GitHub App installation required"
+                  description="This repository is not linked to an active GitHub App installation. Reinstall the App to resume syncing and secret scans."
+                  action={
+                    <Link
+                      href="/repositories"
+                      className="inline-flex items-center justify-center min-h-[44px] px-4 py-2 text-xs font-medium bg-primary text-primary-foreground hover:opacity-90 transition-opacity"
+                    >
+                      Configure App
+                    </Link>
+                  }
+                />
+              )}
 
-        {/* Sync state banners */}
-        {!repository.installation_id && (
-          <AppStatePanel
-            tone="warn"
-            icon={<AlertTriangle className="h-4 w-4 text-status-warn" aria-hidden="true" />}
-            title="GitHub App installation required"
-            description="This repository is not linked to an active GitHub App installation. Reinstall the App to resume syncing and secret scans."
-            action={
-              <Link
-                href="/repositories"
-                className="inline-flex items-center px-3.5 py-2 text-xs font-medium bg-primary text-primary-foreground hover:opacity-90 transition-opacity"
-              >
-                Configure App
-              </Link>
-            }
-          />
-        )}
+              {repository.sync_status === 'queued' && (
+                <AppStatePanel
+                  tone="warn"
+                  icon={<Clock className="h-4 w-4 text-status-warn" aria-hidden="true" />}
+                  title="Sync job is queued"
+                  description="The background worker will pick up this repository shortly. You can keep working and refresh in a moment."
+                />
+              )}
 
-        {repository.sync_status === 'queued' && (
-          <AppStatePanel
-            tone="warn"
-            icon={<Clock className="h-4 w-4 text-status-warn" aria-hidden="true" />}
-            title="Sync job is queued"
-            description="The background worker will pick up this repository shortly. You can keep working and refresh in a moment."
-          />
-        )}
+              {repository.sync_status === 'syncing' && (
+                <AppStatePanel
+                  tone="info"
+                  icon={<Loader2 className="h-4 w-4 text-status-info animate-spin" aria-hidden="true" />}
+                  title="Syncing repository data"
+                  description="Fetching commits, pull request reviews, issues, releases, and README status from GitHub."
+                />
+              )}
 
-        {repository.sync_status === 'syncing' && (
-          <AppStatePanel
-            tone="info"
-            icon={<Loader2 className="h-4 w-4 text-status-info animate-spin" aria-hidden="true" />}
-            title="Syncing repository data"
-            description="Fetching commits, pull request reviews, issues, releases, and README status from GitHub."
-          />
-        )}
-
-        {repository.sync_status === 'error' && (
-          <AppStatePanel
-            tone="danger"
-            icon={<AlertTriangle className="h-4 w-4 text-status-danger" aria-hidden="true" />}
-            title="Last sync failed"
-            description={
-              repository.sync_error ??
-              'An error occurred while syncing this repository. Try syncing again or check the GitHub App installation.'
-            }
-            action={<SyncRepoButton repositoryId={id} disabled={!repository.installation_id} />}
-          />
-        )}
-      </header>
+              {repository.sync_status === 'error' && (
+                <AppStatePanel
+                  tone="danger"
+                  icon={<AlertTriangle className="h-4 w-4 text-status-danger" aria-hidden="true" />}
+                  title="Last sync failed"
+                  description={
+                    repository.sync_error ??
+                    'An error occurred while syncing this repository. Try syncing again or check the GitHub App installation.'
+                  }
+                  action={
+                    <SyncRepoButton
+                      repositoryId={id}
+                      disabled={!repository.installation_id}
+                    />
+                  }
+                />
+              )}
+            </>
+          ) : undefined
+        }
+      />
 
       {/* URL-synced Tabbed Workspace */}
       <RepoTabs
@@ -362,23 +419,31 @@ export default async function RepositoryDetailPage({ params, searchParams }: Pro
         }}
         panels={{
           'fix-list': (
-            <section className="space-y-4">
-              <FixListPanel repositoryId={id} initialTasks={initialTasks} />
+            <section>
+              <FixListPanel
+                repositoryId={id}
+                repoFullName={repository.full_name}
+                initialTasks={initialTasks}
+              />
             </section>
           ),
 
           score: (
             <section className="grid gap-8 lg:grid-cols-12 items-start">
               <div className="lg:col-span-5 border border-border bg-card p-5 space-y-4">
-                <div className="flex items-baseline justify-between border-b border-border pb-3">
-                  <h2 className="font-serif text-xl font-normal">
-                    Category breakdown
-                  </h2>
-                  {healthScore && (
-                    <span className={`font-mono text-xs ${scoreMeta.textClass}`}>
-                      {healthScore.overall}/100 · {scoreMeta.label}
-                    </span>
-                  )}
+                <div className="flex items-baseline justify-between gap-2 border-b border-border pb-3">
+                  <div className="space-y-1">
+                    <SectionMarker>Breakdown</SectionMarker>
+                    <h2 className="font-serif text-xl font-light">
+                      Category scores
+                    </h2>
+                  </div>
+                  <ScoreNumeral
+                    score={healthScore?.overall ?? null}
+                    size="sm"
+                    showDenominator
+                    showLabel={false}
+                  />
                 </div>
 
                 {healthScore ? (
@@ -392,9 +457,10 @@ export default async function RepositoryDetailPage({ params, searchParams }: Pro
                     <ScoreBar score={healthScore.documentation} label="Documentation" />
                   </div>
                 ) : (
-                  <p className="text-sm text-muted-foreground py-4">
-                    No health score calculated yet. Run a calculation to grade this repository across all 7 categories.
-                  </p>
+                  <EmptyState
+                    title="Not scored yet"
+                    description="Calculate a score to grade this repository across all 7 categories."
+                  />
                 )}
 
                 <div className="pt-2">
@@ -403,16 +469,19 @@ export default async function RepositoryDetailPage({ params, searchParams }: Pro
               </div>
 
               <div className="lg:col-span-7 border border-border bg-card p-5 space-y-4">
-                <div className="border-b border-border pb-3">
-                  <h2 className="font-serif text-xl font-normal">
+                <div className="border-b border-border pb-3 space-y-1">
+                  <SectionMarker>Evidence</SectionMarker>
+                  <h2 className="font-serif text-xl font-light">
                     Why this score?
                   </h2>
-                  <p className="text-xs text-muted-foreground mt-0.5">
+                  <p className="text-xs text-muted-foreground">
                     Every positive and negative factor contributing to the current score.
                   </p>
                 </div>
 
-                {healthScore?.factors && Array.isArray(healthScore.factors) && healthScore.factors.length > 0 ? (
+                {healthScore?.factors &&
+                Array.isArray(healthScore.factors) &&
+                healthScore.factors.length > 0 ? (
                   <ul className="divide-y divide-border">
                     {(
                       healthScore.factors as Array<{
@@ -435,16 +504,17 @@ export default async function RepositoryDetailPage({ params, searchParams }: Pro
                     ))}
                   </ul>
                 ) : (
-                  <p className="text-sm text-muted-foreground py-4">
-                    Calculate a health score to see contributing factors.
-                  </p>
+                  <EmptyState
+                    title="No score factors yet"
+                    description="Run a score calculation to inspect contributing factors."
+                  />
                 )}
               </div>
             </section>
           ),
 
           security: (
-            <section className="border border-border bg-card p-5 sm:p-6">
+            <section>
               <SecurityPanel
                 repositoryId={id}
                 initialFindings={securityFindings}
@@ -454,7 +524,7 @@ export default async function RepositoryDetailPage({ params, searchParams }: Pro
           ),
 
           insights: (
-            <section className="border border-border bg-card p-5 sm:p-6">
+            <section>
               <InsightsPanel
                 repositoryId={id}
                 initialInsights={insightsData}
@@ -463,10 +533,11 @@ export default async function RepositoryDetailPage({ params, searchParams }: Pro
           ),
 
           report: (
-            <section className="border border-border bg-card p-5 sm:p-6">
+            <section>
               <ClientReportPanel
                 repositoryId={id}
                 initialReports={initialReports}
+                previewReport={previewReport}
               />
             </section>
           ),
@@ -480,13 +551,14 @@ export default async function RepositoryDetailPage({ params, searchParams }: Pro
           settings: (
             <section className="max-w-2xl space-y-6">
               <div className="border border-border bg-card p-5 space-y-3">
-                <h2 className="font-serif text-xl font-normal">
+                <SectionMarker>Metadata</SectionMarker>
+                <h2 className="font-serif text-xl font-light">
                   Repository details
                 </h2>
                 <dl className="divide-y divide-border border-t border-b border-border text-sm">
                   <div className="py-2.5 flex items-baseline justify-between gap-4">
                     <dt className="text-xs font-mono text-muted-foreground">Repository</dt>
-                    <dd className="font-mono text-xs text-foreground">{repository.full_name}</dd>
+                    <dd className="font-mono text-xs text-foreground break-all">{repository.full_name}</dd>
                   </div>
                   <div className="py-2.5 flex items-baseline justify-between gap-4">
                     <dt className="text-xs font-mono text-muted-foreground">Default branch</dt>
@@ -512,7 +584,8 @@ export default async function RepositoryDetailPage({ params, searchParams }: Pro
               </div>
 
               <div className="border border-status-danger-border bg-card p-5 space-y-3">
-                <h2 className="font-serif text-xl font-normal text-status-danger">
+                <SectionMarker>Danger zone</SectionMarker>
+                <h2 className="font-serif text-xl font-light text-status-danger">
                   Disconnect repository
                 </h2>
                 <p className="text-xs text-muted-foreground leading-relaxed">

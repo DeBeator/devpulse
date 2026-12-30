@@ -3,6 +3,7 @@
 import { useState, useRef, useEffect } from 'react'
 import { Send, Bot, User, AlertCircle } from 'lucide-react'
 import ReactMarkdown from 'react-markdown'
+import { SectionMarker } from '@/components/app/section-marker'
 
 interface Message {
   role: 'user' | 'assistant'
@@ -71,10 +72,13 @@ export default function AIAssistant({
 
   return (
     <div className="space-y-4">
-      <div className="pb-3 border-b border-border">
-        <h2 className="font-serif text-xl font-normal">Repository assistant</h2>
-        <p className="text-xs text-muted-foreground mt-0.5">
-          Uses Gemini with repository scores, active insights, and aggregate counts only. Source code and secret values are never sent.
+      <div className="pb-4 border-b border-border space-y-1.5">
+        <SectionMarker>Optional Gemini assistant</SectionMarker>
+        <h2 className="font-serif text-2xl font-light tracking-[-0.015em]">
+          Repository assistant
+        </h2>
+        <p className="text-xs text-muted-foreground leading-relaxed">
+          Receives only repository scores, active insights, and aggregate counts. Source code and secret values are never sent.
         </p>
       </div>
 
@@ -91,7 +95,7 @@ export default function AIAssistant({
                     key={q}
                     type="button"
                     onClick={() => sendMessage(q)}
-                    className="text-xs px-3 py-1.5 border border-border bg-background hover:bg-accent/70 transition-colors text-foreground"
+                    className="min-h-[44px] text-xs px-3.5 py-2 border border-border bg-background hover:bg-accent/70 transition-colors text-foreground"
                   >
                     {q}
                   </button>
@@ -152,9 +156,9 @@ export default function AIAssistant({
           {error && (
             <div
               role="alert"
-              className="flex items-center gap-2 text-xs text-status-danger border border-status-danger-border bg-status-danger-bg px-3 py-2"
+              className="flex items-center gap-2 text-xs text-status-danger border border-status-danger-border bg-status-danger-bg px-3 py-2.5"
             >
-              <AlertCircle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              <AlertCircle className="h-4 w-4 shrink-0" aria-hidden="true" />
               <span>{error}</span>
             </div>
           )}
@@ -175,14 +179,14 @@ export default function AIAssistant({
             onChange={(e) => setInput(e.target.value)}
             placeholder="Ask about this repository…"
             aria-label="Ask about this repository"
-            className="flex-1 text-sm bg-background border border-border px-3 py-2 text-foreground placeholder:text-muted-foreground"
+            className="flex-1 min-h-[44px] text-sm bg-background border border-border px-3 py-2 text-foreground placeholder:text-muted-foreground"
             disabled={loading}
           />
           <button
             type="submit"
             disabled={loading || !input.trim()}
             aria-label="Send message"
-            className="inline-flex items-center justify-center px-3.5 py-2 bg-primary text-primary-foreground hover:opacity-90 disabled:opacity-40 transition-opacity"
+            className="inline-flex items-center justify-center min-h-[44px] min-w-[44px] px-3.5 py-2 bg-primary text-primary-foreground hover:opacity-90 disabled:opacity-40 transition-opacity"
           >
             <Send className="h-4 w-4" aria-hidden="true" />
           </button>

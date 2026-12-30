@@ -2,11 +2,11 @@ import { createClient } from '@/lib/supabase/server'
 import { redirect } from 'next/navigation'
 import Link from 'next/link'
 import { ArrowRight, GitBranch, Plus } from 'lucide-react'
-import {
-  AppStatePanel,
-  getScoreMeta,
-  SyncStatusBadge,
-} from '@/components/app/status-badge'
+import { PageHeader } from '@/components/app/page-header'
+import { SectionMarker } from '@/components/app/section-marker'
+import { ScoreNumeral } from '@/components/app/score-numeral'
+import { EmptyState } from '@/components/app/empty-state'
+import { SyncStatusBadge } from '@/components/app/status-badge'
 
 export default async function GlobalAnalyticsPage() {
   const supabase = await createClient()
@@ -22,15 +22,15 @@ export default async function GlobalAnalyticsPage() {
 
   if (!repositories || repositories.length === 0) {
     return (
-      <div className="py-12 max-w-xl mx-auto">
-        <AppStatePanel
+      <div className="py-10 max-w-xl mx-auto">
+        <EmptyState
           icon={<GitBranch className="h-5 w-5 text-muted-foreground" aria-hidden="true" />}
           title="No repositories connected"
           description="Connect a repository to see 12-week commit, pull request, issue, and release analytics."
           action={
             <Link
               href="/repositories"
-              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium bg-primary text-primary-foreground hover:opacity-90 transition-opacity"
+              className="inline-flex items-center justify-center gap-1.5 min-h-[44px] px-4 py-2 text-xs font-medium bg-primary text-primary-foreground hover:opacity-90 transition-opacity"
             >
               <Plus className="h-3.5 w-3.5" aria-hidden="true" />
               Connect repository
@@ -97,15 +97,13 @@ export default async function GlobalAnalyticsPage() {
 
   return (
     <div className="space-y-8">
-      <div className="pb-5 border-b border-border">
-        <h1 className="font-serif text-3xl sm:text-4xl font-light tracking-[-0.02em]">
-          Analytics
-        </h1>
-        <p className="text-sm text-muted-foreground mt-1">
-          Aggregate activity across {repositories.length} connected{' '}
-          {repositories.length === 1 ? 'repository' : 'repositories'}.
-        </p>
-      </div>
+      <PageHeader
+        marker="Activity overview"
+        title="Analytics"
+        description={`Aggregate activity across ${repositories.length} connected ${
+          repositories.length === 1 ? 'repository' : 'repositories'
+        }.`}
+      />
 
       {/* Thin-ruled metrics strip */}
       <section aria-label="Aggregate metrics">
@@ -115,7 +113,7 @@ export default async function GlobalAnalyticsPage() {
               <p className="text-[11px] font-mono text-muted-foreground">
                 {stat.label}
               </p>
-              <p className="font-serif text-3xl font-normal tabular-nums mt-1 text-foreground">
+              <p className="font-serif text-3xl font-light tabular-nums mt-1 text-foreground">
                 {stat.value}
               </p>
             </div>
@@ -125,19 +123,20 @@ export default async function GlobalAnalyticsPage() {
 
       {/* Per-repository breakdown */}
       <section aria-labelledby="breakdown-heading" className="space-y-3">
-        <h2 id="breakdown-heading" className="font-serif text-2xl font-normal">
-          Repository breakdown
-        </h2>
+        <div className="space-y-1.5">
+          <SectionMarker>Per repository</SectionMarker>
+          <h2 id="breakdown-heading" className="font-serif text-2xl font-light">
+            Repository breakdown
+          </h2>
+        </div>
         <ul className="border-t border-b border-border divide-y divide-border bg-card">
           {repositories.map((repo) => {
             const health = latestScores.get(repo.id)
-            const scoreMeta = getScoreMeta(health)
-
             return (
               <li key={repo.id}>
                 <Link
                   href={`/dashboard/${repo.id}/analytics`}
-                  className="px-4 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-accent/40 transition-colors"
+                  className="px-4 py-3.5 min-h-[44px] flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-accent/40 transition-colors"
                 >
                   <div className="min-w-0">
                     <p className="font-mono text-sm font-medium text-foreground truncate">
@@ -150,15 +149,7 @@ export default async function GlobalAnalyticsPage() {
                     )}
                   </div>
                   <div className="flex items-center gap-3 shrink-0">
-                    {health !== undefined ? (
-                      <span className={`font-mono text-xs font-medium ${scoreMeta.textClass}`}>
-                        {health}/100 · {scoreMeta.label}
-                      </span>
-                    ) : (
-                      <span className="text-xs font-mono text-muted-foreground">
-                        Not scored
-                      </span>
-                    )}
+                    <ScoreNumeral score={health ?? null} size="sm" />
                     <SyncStatusBadge status={repo.sync_status} />
                     <ArrowRight className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
                   </div>

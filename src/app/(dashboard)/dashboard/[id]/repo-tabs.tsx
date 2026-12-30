@@ -102,7 +102,7 @@ export default function RepoTabs({
               aria-selected={active}
               aria-controls={`panel-${tab.id}`}
               onClick={() => selectTab(tab.id)}
-              className={`relative px-3.5 py-2.5 text-sm whitespace-nowrap transition-colors inline-flex items-center gap-1.5 ${
+              className={`relative min-h-[44px] px-3.5 py-2 text-sm whitespace-nowrap transition-colors inline-flex items-center gap-1.5 ${
                 active
                   ? 'text-foreground font-medium'
                   : 'text-muted-foreground hover:text-foreground'

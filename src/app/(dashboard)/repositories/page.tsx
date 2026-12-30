@@ -2,7 +2,6 @@
 
 import { useEffect, useState } from 'react'
 import Link from 'next/link'
-import { Skeleton } from '@/components/ui/skeleton'
 import {
   AlertCircle,
   AlertTriangle,
@@ -19,6 +18,10 @@ import {
 } from 'lucide-react'
 import type { GitHubRepository, ConnectedRepository } from '@/types'
 import DisconnectRepoButton from '@/app/(dashboard)/dashboard/[id]/disconnect-repo-button'
+import { PageHeader } from '@/components/app/page-header'
+import { SectionMarker } from '@/components/app/section-marker'
+import { EmptyState } from '@/components/app/empty-state'
+import { SkeletonRows } from '@/components/app/skeleton-rows'
 import { AppStatePanel, SyncStatusBadge } from '@/components/app/status-badge'
 import { formatUtcDateTime } from '@/lib/utils'
 
@@ -154,55 +157,29 @@ export default function RepositoriesPage() {
   const hasLegacyRepos = connectedRepos.some((r) => !r.installation_id)
 
   if (loading) {
-    return (
-      <div className="space-y-6">
-        <div className="pb-5 border-b border-border space-y-2">
-          <h1 className="font-serif text-3xl sm:text-4xl font-light tracking-[-0.02em]">
-            Repositories
-          </h1>
-          <p className="text-sm text-muted-foreground">
-            Loading connected and available GitHub repositories…
-          </p>
-        </div>
-        <div className="border-t border-b border-border divide-y divide-border bg-card">
-          {Array.from({ length: 5 }).map((_, i) => (
-            <div key={i} className="p-4 flex items-center justify-between gap-4">
-              <div className="space-y-2 flex-1">
-                <Skeleton className="h-4 w-48" />
-                <Skeleton className="h-3 w-72 max-w-full" />
-              </div>
-              <Skeleton className="h-8 w-24" />
-            </div>
-          ))}
-        </div>
-      </div>
-    )
+    return <SkeletonRows rows={5} withHeader />
   }
 
   return (
     <div className="space-y-8">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-5 border-b border-border">
-        <div>
-          <h1 className="font-serif text-3xl sm:text-4xl font-light tracking-[-0.02em]">
-            Repositories
-          </h1>
-          <p className="text-sm text-muted-foreground mt-1">
-            DevPulse uses a read-only GitHub App with short-lived installation tokens.
-          </p>
-        </div>
-        {installUrl && (
-          <a
-            href={installUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium border border-border bg-card text-foreground hover:bg-accent/70 transition-colors self-start sm:self-auto"
-          >
-            <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
-            Configure GitHub App
-          </a>
-        )}
-      </div>
+      <PageHeader
+        marker="GitHub App"
+        title="Repositories"
+        description="DevPulse uses a read-only GitHub App with short-lived installation tokens. You choose which repositories to connect."
+        actions={
+          installUrl ? (
+            <a
+              href={installUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center justify-center gap-1.5 min-h-[44px] px-4 py-2 text-xs font-medium border border-border bg-card text-foreground hover:bg-accent/70 transition-colors"
+            >
+              <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+              Configure GitHub App
+            </a>
+          ) : undefined
+        }
+      />
 
       {reauthRequired && (
         <AppStatePanel
@@ -213,7 +190,7 @@ export default function RepositoriesPage() {
           action={
             <a
               href="/auth/login?next=%2Frepositories"
-              className="inline-flex items-center px-3.5 py-2 text-xs font-medium bg-primary text-primary-foreground hover:opacity-90 transition-opacity"
+              className="inline-flex items-center justify-center min-h-[44px] px-4 py-2 text-xs font-medium bg-primary text-primary-foreground hover:opacity-90 transition-opacity"
             >
               Sign in again
             </a>
@@ -241,7 +218,7 @@ export default function RepositoriesPage() {
             installUrl ? (
               <a
                 href={installUrl}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium bg-primary text-primary-foreground hover:opacity-90 transition-opacity"
+                className="inline-flex items-center justify-center gap-1.5 min-h-[44px] px-4 py-2 text-xs font-medium bg-primary text-primary-foreground hover:opacity-90 transition-opacity"
               >
                 <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
                 {hasLegacyRepos ? 'Reinstall GitHub App' : 'Install GitHub App'}
@@ -261,7 +238,7 @@ export default function RepositoriesPage() {
             <button
               type="button"
               onClick={fetchData}
-              className="px-3 py-1.5 text-xs font-medium border border-border bg-card hover:bg-accent/70 transition-colors"
+              className="min-h-[44px] px-4 py-2 text-xs font-medium border border-border bg-card hover:bg-accent/70 transition-colors"
             >
               Retry
             </button>
@@ -280,15 +257,16 @@ export default function RepositoriesPage() {
 
       {/* Connected repositories */}
       <section aria-labelledby="connected-heading" className="space-y-3">
-        <div className="flex items-baseline justify-between">
-          <h2 id="connected-heading" className="font-serif text-2xl font-normal">
+        <div className="space-y-1.5">
+          <SectionMarker>Active connections</SectionMarker>
+          <h2 id="connected-heading" className="font-serif text-2xl font-light">
             Connected ({connectedRepos.length})
           </h2>
         </div>
 
         {connectedRepos.length === 0 ? (
-          <AppStatePanel
-            icon={<GitBranch className="h-4 w-4 text-muted-foreground" aria-hidden="true" />}
+          <EmptyState
+            icon={<GitBranch className="h-5 w-5 text-muted-foreground" aria-hidden="true" />}
             title="No connected repositories yet"
             description="Choose any repository from your GitHub App installation below to start syncing and scanning."
           />
@@ -336,7 +314,7 @@ export default function RepositoriesPage() {
                     type="button"
                     disabled={syncing === repo.id || !repo.installation_id}
                     onClick={() => syncRepository(repo.id)}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium border border-border bg-background text-foreground hover:bg-accent/70 disabled:opacity-50 transition-colors"
+                    className="inline-flex items-center justify-center gap-1.5 min-h-[44px] px-3.5 py-2 text-xs font-medium border border-border bg-background text-foreground hover:bg-accent/70 disabled:opacity-50 transition-colors"
                   >
                     <RefreshCw
                       className={`h-3.5 w-3.5 ${syncing === repo.id ? 'animate-spin' : ''}`}
@@ -361,9 +339,12 @@ export default function RepositoriesPage() {
       {/* Available repositories */}
       {githubRepos.length > 0 && (
         <section aria-labelledby="available-heading" className="space-y-3">
-          <h2 id="available-heading" className="font-serif text-2xl font-normal">
-            Available via GitHub App ({githubRepos.length})
-          </h2>
+          <div className="space-y-1.5">
+            <SectionMarker>GitHub App scope</SectionMarker>
+            <h2 id="available-heading" className="font-serif text-2xl font-light">
+              Available via GitHub App ({githubRepos.length})
+            </h2>
+          </div>
 
           <ul className="border-t border-b border-border divide-y divide-border bg-card">
             {githubRepos.map((repo) => {
@@ -408,7 +389,7 @@ export default function RepositoriesPage() {
                     type="button"
                     disabled={connected || connecting === repo.id}
                     onClick={() => !connected && connectRepository(repo)}
-                    className={`inline-flex items-center justify-center gap-1.5 px-3.5 py-1.5 text-xs font-medium shrink-0 transition-colors self-start sm:self-auto ${
+                    className={`inline-flex items-center justify-center gap-1.5 min-h-[44px] px-4 py-2 text-xs font-medium shrink-0 transition-colors self-start sm:self-auto ${
                       connected
                         ? 'border border-border bg-secondary text-muted-foreground'
                         : 'bg-primary text-primary-foreground hover:opacity-90 disabled:opacity-50'

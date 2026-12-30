@@ -7,10 +7,11 @@ import {
   Clock,
   RefreshCw,
   Shield,
-  ShieldAlert,
   ShieldCheck,
 } from 'lucide-react'
 import { AppStatePanel, SeverityBadge } from '@/components/app/status-badge'
+import { SectionMarker } from '@/components/app/section-marker'
+import { EmptyState } from '@/components/app/empty-state'
 import { formatUtcDateTime } from '@/lib/utils'
 
 interface Finding {
@@ -112,37 +113,31 @@ export default function SecurityPanel({
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-border">
-        <div className="flex items-start gap-2.5">
-          {findings.length === 0 ? (
-            <ShieldCheck className="h-5 w-5 text-status-good shrink-0 mt-0.5" aria-hidden="true" />
-          ) : (
-            <ShieldAlert className="h-5 w-5 text-status-danger shrink-0 mt-0.5" aria-hidden="true" />
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+        <div className="space-y-1.5">
+          <SectionMarker>Vaultless secret scan</SectionMarker>
+          <h2 className="font-serif text-2xl font-light tracking-[-0.015em]">
+            {findings.length === 0
+              ? 'No open secret findings'
+              : `${findings.length} open secret finding${findings.length > 1 ? 's' : ''}`}
+          </h2>
+          {lastScan && !lastResult && (
+            <p className="text-xs font-mono text-muted-foreground">
+              Last scan:{' '}
+              {lastScan.completed_at
+                ? formatUtcDateTime(lastScan.completed_at)
+                : lastScan.status === 'failed'
+                  ? 'Failed'
+                  : 'In progress'}{' '}
+              · {lastScan.files_scanned ?? 0} files · {lastScan.findings_count ?? 0} findings
+            </p>
           )}
-          <div>
-            <h2 className="font-serif text-xl font-normal">
-              {findings.length === 0
-                ? 'No open secret findings'
-                : `${findings.length} open secret finding${findings.length > 1 ? 's' : ''}`}
-            </h2>
-            {lastScan && !lastResult && (
-              <p className="text-xs font-mono text-muted-foreground mt-0.5">
-                Last scan:{' '}
-                {lastScan.completed_at
-                  ? formatUtcDateTime(lastScan.completed_at)
-                  : lastScan.status === 'failed'
-                    ? 'Failed'
-                    : 'In progress'}{' '}
-                · {lastScan.files_scanned ?? 0} files · {lastScan.findings_count ?? 0} findings
-              </p>
-            )}
-          </div>
         </div>
         <button
           type="button"
           onClick={runScan}
           disabled={scanning}
-          className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium border border-border bg-background text-foreground hover:bg-accent/70 disabled:opacity-50 transition-colors self-start sm:self-auto shrink-0"
+          className="inline-flex items-center justify-center gap-1.5 min-h-[44px] px-4 py-2 text-xs font-medium border border-border bg-card text-foreground hover:bg-accent/70 disabled:opacity-50 transition-colors self-start sm:self-auto shrink-0"
         >
           <RefreshCw className={`h-3.5 w-3.5 ${scanning ? 'animate-spin' : ''}`} aria-hidden="true" />
           {scanning ? 'Scanning…' : 'Run Scan'}
@@ -186,7 +181,7 @@ export default function SecurityPanel({
             <button
               type="button"
               onClick={runScan}
-              className="px-3 py-1.5 text-xs font-medium border border-border bg-card hover:bg-accent/70 transition-colors"
+              className="min-h-[44px] px-4 py-2 text-xs font-medium border border-border bg-card hover:bg-accent/70 transition-colors"
             >
               Retry
             </button>
@@ -195,9 +190,15 @@ export default function SecurityPanel({
       )}
 
       {findings.length === 0 && !scanning ? (
-        <AppStatePanel
-          tone="neutral"
-          icon={<Shield className="h-4 w-4 text-muted-foreground" aria-hidden="true" />}
+        <EmptyState
+          tone={scans.length === 0 ? 'neutral' : 'good'}
+          icon={
+            scans.length === 0 ? (
+              <Shield className="h-5 w-5 text-muted-foreground" aria-hidden="true" />
+            ) : (
+              <ShieldCheck className="h-5 w-5 text-status-good" aria-hidden="true" />
+            )
+          }
           title={scans.length === 0 ? 'Not scanned yet' : 'No exposed secrets detected'}
           description={
             scans.length === 0
@@ -209,7 +210,7 @@ export default function SecurityPanel({
               <button
                 type="button"
                 onClick={runScan}
-                className="px-3 py-1.5 text-xs font-medium bg-primary text-primary-foreground hover:opacity-90 transition-opacity"
+                className="inline-flex items-center justify-center min-h-[44px] px-4 py-2 text-xs font-medium bg-primary text-primary-foreground hover:opacity-90 transition-opacity"
               >
                 Run first scan
               </button>
@@ -217,11 +218,11 @@ export default function SecurityPanel({
           }
         />
       ) : (
-        <ul className="divide-y divide-border border-t border-b border-border">
+        <ul className="border-t border-b border-border divide-y divide-border bg-card">
           {findings.map((finding, i) => (
             <li
               key={finding.id ?? i}
-              className="py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
+              className="px-4 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
             >
               <div className="min-w-0 space-y-1">
                 <p className="text-sm font-medium text-foreground">
@@ -240,7 +241,7 @@ export default function SecurityPanel({
         </ul>
       )}
 
-      <p className="text-xs text-muted-foreground pt-2">
+      <p className="text-xs text-muted-foreground pt-1">
         Secret scanning powered by{' '}
         <a
           href="https://github.com/1FarukDev/Vaultless"

@@ -2,7 +2,10 @@ import { createClient } from '@/lib/supabase/server'
 import { redirect } from 'next/navigation'
 import Link from 'next/link'
 import { ArrowRight, Plus, Shield, ShieldCheck } from 'lucide-react'
-import { AppStatePanel, SeverityBadge } from '@/components/app/status-badge'
+import { PageHeader } from '@/components/app/page-header'
+import { SectionMarker } from '@/components/app/section-marker'
+import { EmptyState } from '@/components/app/empty-state'
+import { SeverityBadge } from '@/components/app/status-badge'
 import { formatUtcDate } from '@/lib/utils'
 
 export default async function GlobalSecurityPage() {
@@ -20,15 +23,15 @@ export default async function GlobalSecurityPage() {
 
   if (repoIds.length === 0) {
     return (
-      <div className="py-12 max-w-xl mx-auto">
-        <AppStatePanel
+      <div className="py-10 max-w-xl mx-auto">
+        <EmptyState
           icon={<Shield className="h-5 w-5 text-muted-foreground" aria-hidden="true" />}
           title="No repositories connected"
           description="Connect a repository to run Vaultless secret scans and monitor open findings."
           action={
             <Link
               href="/repositories"
-              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium bg-primary text-primary-foreground hover:opacity-90 transition-opacity"
+              className="inline-flex items-center justify-center gap-1.5 min-h-[44px] px-4 py-2 text-xs font-medium bg-primary text-primary-foreground hover:opacity-90 transition-opacity"
             >
               <Plus className="h-3.5 w-3.5" aria-hidden="true" />
               Connect repository
@@ -80,14 +83,11 @@ export default async function GlobalSecurityPage() {
 
   return (
     <div className="space-y-8">
-      <div className="pb-5 border-b border-border">
-        <h1 className="font-serif text-3xl sm:text-4xl font-light tracking-[-0.02em]">
-          Security
-        </h1>
-        <p className="text-sm text-muted-foreground mt-1">
-          Open Vaultless secret-scanning findings and scan coverage across all connected repositories.
-        </p>
-      </div>
+      <PageHeader
+        marker="Vaultless scanning"
+        title="Security"
+        description="Open secret-scanning findings and scan coverage across all connected repositories."
+      />
 
       {/* Severity summary strip */}
       <div className="grid grid-cols-2 md:grid-cols-4 border-t border-b border-border divide-y md:divide-y-0 md:divide-x divide-border bg-card">
@@ -99,7 +99,7 @@ export default async function GlobalSecurityPage() {
         ].map((s) => (
           <div key={s.label} className="p-4">
             <p className="text-[11px] font-mono text-muted-foreground">{s.label}</p>
-            <p className={`font-serif text-3xl font-normal tabular-nums mt-1 ${s.cls}`}>
+            <p className={`font-serif text-3xl font-light tabular-nums mt-1 ${s.cls}`}>
               {s.value}
             </p>
           </div>
@@ -108,14 +108,17 @@ export default async function GlobalSecurityPage() {
 
       {/* Open findings */}
       <section aria-labelledby="findings-heading" className="space-y-3">
-        <h2 id="findings-heading" className="font-serif text-2xl font-normal">
-          Open findings ({allFindings.length})
-        </h2>
+        <div className="space-y-1.5">
+          <SectionMarker>Findings</SectionMarker>
+          <h2 id="findings-heading" className="font-serif text-2xl font-light">
+            Open findings ({allFindings.length})
+          </h2>
+        </div>
 
         {allFindings.length === 0 ? (
-          <AppStatePanel
+          <EmptyState
             tone="good"
-            icon={<ShieldCheck className="h-4 w-4 text-status-good" aria-hidden="true" />}
+            icon={<ShieldCheck className="h-5 w-5 text-status-good" aria-hidden="true" />}
             title="No open secret findings"
             description="Open any repository below to trigger a fresh Vaultless secret scan."
           />
@@ -125,7 +128,7 @@ export default async function GlobalSecurityPage() {
               <li key={finding.id ?? i}>
                 <Link
                   href={`/dashboard/${finding.repository_id}?tab=security`}
-                  className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 hover:bg-accent/40 transition-colors"
+                  className="p-4 min-h-[44px] flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 hover:bg-accent/40 transition-colors"
                 >
                   <div className="min-w-0 space-y-1">
                     <div className="flex items-center gap-2 flex-wrap">
@@ -152,9 +155,12 @@ export default async function GlobalSecurityPage() {
 
       {/* Repository scan status */}
       <section aria-labelledby="scan-status-heading" className="space-y-3">
-        <h2 id="scan-status-heading" className="font-serif text-2xl font-normal">
-          Repository scan status
-        </h2>
+        <div className="space-y-1.5">
+          <SectionMarker>Coverage</SectionMarker>
+          <h2 id="scan-status-heading" className="font-serif text-2xl font-light">
+            Repository scan status
+          </h2>
+        </div>
         <ul className="border-t border-b border-border divide-y divide-border bg-card">
           {(repositories ?? []).map((repo) => {
             const scan = latestScans.get(repo.id)
@@ -162,7 +168,7 @@ export default async function GlobalSecurityPage() {
               <li key={repo.id}>
                 <Link
                   href={`/dashboard/${repo.id}?tab=security`}
-                  className="px-4 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 hover:bg-accent/40 transition-colors"
+                  className="px-4 py-3.5 min-h-[44px] flex flex-col sm:flex-row sm:items-center justify-between gap-2 hover:bg-accent/40 transition-colors"
                 >
                   <span className="font-mono text-sm font-medium text-foreground truncate">
                     {repo.full_name}

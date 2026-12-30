@@ -1,23 +1,17 @@
 import { createClient } from '@/lib/supabase/server'
 import Link from 'next/link'
 import { redirect } from 'next/navigation'
-import {
-  AlertTriangle,
-  ArrowRight,
-  CheckCircle2,
-  GitBranch,
-  Plus,
-  ShieldAlert,
-} from 'lucide-react'
+import { AlertTriangle, ArrowRight, GitBranch, Plus } from 'lucide-react'
 import CalculateHealthButton from './calculate-health-button'
-import {
-  AppStatePanel,
-  getScoreMeta,
-  SeverityBadge,
-  SyncStatusBadge,
-} from '@/components/app/status-badge'
+import OverviewFixList from './overview-fix-list'
+import { PageHeader } from '@/components/app/page-header'
+import { SectionMarker } from '@/components/app/section-marker'
+import { ScoreNumeral } from '@/components/app/score-numeral'
+import { RepoRow } from '@/components/app/repo-row'
+import { EmptyState } from '@/components/app/empty-state'
+import { AppStatePanel, SyncStatusBadge } from '@/components/app/status-badge'
+import type { DrawerTask } from '@/components/app/evidence-drawer'
 import { TASK_SEVERITY_ORDER, type TaskSeverity } from '@/lib/tasks/builder'
-import { formatUtcDateTime } from '@/lib/utils'
 
 export default async function DashboardPage() {
   const supabase = await createClient()
@@ -35,17 +29,17 @@ export default async function DashboardPage() {
 
   if (!repositories || repositories.length === 0) {
     return (
-      <div className="py-12 max-w-xl mx-auto">
-        <AppStatePanel
+      <div className="py-10 max-w-xl mx-auto">
+        <EmptyState
           icon={<GitBranch className="h-5 w-5 text-muted-foreground" aria-hidden="true" />}
           title="No repositories connected yet"
           description="Install the read-only GitHub App and connect your first client repository to generate a health score, secret scan, and weekly fix list."
           action={
             <Link
               href="/repositories"
-              className="inline-flex items-center gap-2 px-4 py-2 text-xs font-medium bg-primary text-primary-foreground hover:opacity-90 transition-opacity"
+              className="inline-flex items-center justify-center gap-2 min-h-[44px] px-5 py-2.5 text-xs font-medium bg-primary text-primary-foreground hover:opacity-90 transition-opacity"
             >
-              <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+              <Plus className="h-4 w-4" aria-hidden="true" />
               Connect repository
             </Link>
           }
@@ -54,25 +48,20 @@ export default async function DashboardPage() {
     )
   }
 
-  const [healthRes, insightsRes, findingsRes, tasksRes] = await Promise.all([
+  const [healthRes, findingsRes, tasksRes] = await Promise.all([
     supabase
       .from('health_scores')
       .select('*')
       .in('repository_id', repoIds)
       .order('calculated_at', { ascending: false }),
     supabase
-      .from('insights')
-      .select('id, severity, title, repository_id, category')
-      .in('repository_id', repoIds)
-      .eq('status', 'active'),
-    supabase
       .from('security_findings')
-      .select('id, severity, secret_type, file_path, line_number, repository_id')
+      .select('id, severity, repository_id')
       .in('repository_id', repoIds)
       .eq('status', 'open'),
     supabase
       .from('fix_tasks')
-      .select('id, repository_id, severity, category, title, score_impact, status')
+      .select('*')
       .in('repository_id', repoIds)
       .eq('status', 'open'),
   ])
@@ -92,197 +81,153 @@ export default async function DashboardPage() {
     allScores.length > 0
       ? Math.round(allScores.reduce((a, b) => a + b.overall, 0) / allScores.length)
       : null
-  const avgScoreMeta = getScoreMeta(avgHealth)
-
-  const openTasks = [...(tasksRes.data ?? [])].sort(
-    (a, b) =>
-      (TASK_SEVERITY_ORDER[a.severity as TaskSeverity] ?? 99) -
-      (TASK_SEVERITY_ORDER[b.severity as TaskSeverity] ?? 99)
-  )
 
   const openFindings = findingsRes.data ?? []
-  const activeInsights = insightsRes.data ?? []
 
-  // Open task counts per repo
-  const openTasksByRepo = new Map<string, number>()
-  for (const task of openTasks) {
-    openTasksByRepo.set(task.repository_id, (openTasksByRepo.get(task.repository_id) ?? 0) + 1)
-  }
-
-  // Build prioritized "Needs attention" queue across all repos
-  type AttentionItem = {
-    id: string
-    severity: string
-    repoName: string
-    title: string
-    detail: string
-    href: string
-    kind: string
-  }
-
-  const attentionItems: AttentionItem[] = []
-
-  // 1. Failed syncs first
-  for (const repo of repositories) {
-    if (repo.sync_status === 'error') {
-      attentionItems.push({
-        id: `sync-err-${repo.id}`,
-        severity: 'critical',
-        repoName: repo.full_name,
-        title: 'Sync failed',
-        detail: repo.sync_error ?? 'Open repository settings or retry sync.',
-        href: `/dashboard/${repo.id}?tab=fix-list`,
-        kind: 'Sync',
-      })
-    }
-  }
-
-  // 2. Open fix tasks (ordered by severity)
-  for (const task of openTasks.slice(0, 8)) {
-    const repo = repoMap.get(task.repository_id)
-    if (!repo) continue
-    attentionItems.push({
-      id: `task-${task.id}`,
-      severity: task.severity,
-      repoName: repo.full_name,
+  const rankedTasks: DrawerTask[] = [...(tasksRes.data ?? [])]
+    .sort(
+      (a, b) =>
+        (TASK_SEVERITY_ORDER[a.severity as TaskSeverity] ?? 99) -
+        (TASK_SEVERITY_ORDER[b.severity as TaskSeverity] ?? 99)
+    )
+    .map((task) => ({
+      id: task.id,
+      task_key: task.task_key,
+      severity: task.severity as TaskSeverity,
+      category: task.category,
       title: task.title,
-      detail: task.score_impact ?? task.category.replace('_', ' '),
-      href: `/dashboard/${repo.id}?tab=fix-list`,
-      kind: 'Fix task',
-    })
-  }
+      reason: task.reason,
+      score_impact: task.score_impact,
+      target_url: task.target_url,
+      target_label: task.target_label,
+      status: task.status as 'open' | 'done' | 'dismissed',
+      repository_id: task.repository_id,
+      repository_name: repoMap.get(task.repository_id)?.full_name ?? 'Repository',
+    }))
 
-  // 3. If no fix tasks exist yet, surface critical/high findings or critical/warning insights
-  if (openTasks.length === 0) {
-    for (const finding of openFindings.slice(0, 5)) {
-      const repo = repoMap.get(finding.repository_id)
-      if (!repo) continue
-      attentionItems.push({
-        id: `finding-${finding.id}`,
-        severity: finding.severity,
-        repoName: repo.full_name,
-        title: `${finding.secret_type} detected`,
-        detail: `${finding.file_path}${finding.line_number ? `:${finding.line_number}` : ''}`,
-        href: `/dashboard/${repo.id}?tab=security`,
-        kind: 'Security',
-      })
-    }
-    for (const insight of activeInsights
-      .filter((i) => i.severity === 'critical' || i.severity === 'warning')
-      .slice(0, 5)) {
-      const repo = repoMap.get(insight.repository_id)
-      if (!repo) continue
-      attentionItems.push({
-        id: `insight-${insight.id}`,
-        severity: insight.severity,
-        repoName: repo.full_name,
-        title: insight.title,
-        detail: insight.category.replace('_', ' '),
-        href: `/dashboard/${repo.id}?tab=insights`,
-        kind: 'Insight',
-      })
-    }
+  const openTasksByRepo = new Map<string, number>()
+  for (const task of rankedTasks) {
+    if (!task.repository_id) continue
+    openTasksByRepo.set(
+      task.repository_id,
+      (openTasksByRepo.get(task.repository_id) ?? 0) + 1
+    )
   }
 
   const hasLegacyRepos = repositories.some((r) => !r.installation_id)
+  const failedRepos = repositories.filter((r) => r.sync_status === 'error')
   const queuedOrSyncingCount = repositories.filter(
     (r) => r.sync_status === 'queued' || r.sync_status === 'syncing'
   ).length
 
   return (
     <div className="space-y-8">
-      {/* Page heading */}
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-5 border-b border-border">
-        <div>
-          <h1 className="font-serif text-3xl sm:text-4xl font-light tracking-[-0.02em]">
-            Overview
-          </h1>
-          <p className="text-sm text-muted-foreground mt-1">
-            Weekly maintenance status across {repositories.length}{' '}
-            {repositories.length === 1 ? 'connected repository' : 'connected repositories'}.
-          </p>
-        </div>
-        <Link
-          href="/repositories"
-          className="inline-flex items-center gap-2 px-4 py-2 text-xs font-medium bg-primary text-primary-foreground hover:opacity-90 transition-opacity self-start sm:self-auto"
-        >
-          <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-          Add repository
-        </Link>
-      </div>
+      {/* Header (paper grain on header) */}
+      <PageHeader
+        marker="Weekly maintenance"
+        title="Overview"
+        description={`Ranked fixes and repository health across ${repositories.length} connected ${
+          repositories.length === 1 ? 'repository' : 'repositories'
+        }.`}
+        actions={
+          <Link
+            href="/repositories"
+            className="inline-flex items-center justify-center gap-2 min-h-[44px] px-4 py-2 text-xs font-medium bg-primary text-primary-foreground hover:opacity-90 transition-opacity"
+          >
+            <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+            Add repository
+          </Link>
+        }
+        banner={
+          (hasLegacyRepos || failedRepos.length > 0 || queuedOrSyncingCount > 0) ? (
+            <>
+              {hasLegacyRepos && (
+                <AppStatePanel
+                  tone="warn"
+                  icon={<AlertTriangle className="h-4 w-4 text-status-warn" aria-hidden="true" />}
+                  title="Reinstall the GitHub App to continue"
+                  description="One or more repositories still use legacy OAuth tokens. Install the read-only GitHub App to resume syncing and scans."
+                  action={
+                    <Link
+                      href="/repositories"
+                      className="inline-flex items-center justify-center min-h-[44px] px-4 py-2 text-xs font-medium bg-primary text-primary-foreground hover:opacity-90 transition-opacity"
+                    >
+                      Reinstall GitHub App
+                    </Link>
+                  }
+                />
+              )}
 
-      {/* Legacy OAuth reinstall banner */}
-      {hasLegacyRepos && (
-        <AppStatePanel
-          tone="warn"
-          icon={<AlertTriangle className="h-4 w-4 text-status-warn" aria-hidden="true" />}
-          title="Reinstall the GitHub App to continue"
-          description="One or more repositories still use legacy OAuth tokens. Install the read-only GitHub App to resume syncing and scans."
-          action={
-            <Link
-              href="/repositories"
-              className="inline-flex items-center px-3.5 py-2 text-xs font-medium bg-primary text-primary-foreground hover:opacity-90 transition-opacity"
-            >
-              Reinstall GitHub App
-            </Link>
-          }
-        />
-      )}
+              {failedRepos.length > 0 && (
+                <AppStatePanel
+                  tone="danger"
+                  icon={<AlertTriangle className="h-4 w-4 text-status-danger" aria-hidden="true" />}
+                  title={`${failedRepos.length} ${failedRepos.length === 1 ? 'repository failed' : 'repositories failed'} to sync`}
+                  description={failedRepos
+                    .map((r) => `${r.full_name}${r.sync_error ? `: ${r.sync_error}` : ''}`)
+                    .join(' · ')}
+                  action={
+                    <Link
+                      href={`/dashboard/${failedRepos[0].id}`}
+                      className="inline-flex items-center justify-center gap-1 min-h-[44px] px-3.5 py-2 text-xs font-medium border border-border bg-card text-foreground hover:bg-accent/70 transition-colors"
+                    >
+                      Inspect
+                      <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                    </Link>
+                  }
+                />
+              )}
 
-      {/* Active sync notice */}
-      {queuedOrSyncingCount > 0 && (
-        <AppStatePanel
-          tone="info"
-          icon={<SyncStatusBadge status="syncing" />}
-          title={`${queuedOrSyncingCount} ${queuedOrSyncingCount === 1 ? 'repository is' : 'repositories are'} syncing in the background`}
-          description="Scores, fix lists, and secret scan results refresh automatically once the background worker finishes."
-          action={
-            <Link
-              href="/repositories"
-              className="text-xs font-medium underline underline-offset-4 hover:text-status-info"
-            >
-              View sync queue
-            </Link>
-          }
-        />
-      )}
+              {queuedOrSyncingCount > 0 && (
+                <AppStatePanel
+                  tone="info"
+                  icon={<SyncStatusBadge status="syncing" />}
+                  title={`${queuedOrSyncingCount} ${queuedOrSyncingCount === 1 ? 'repository is' : 'repositories are'} syncing in the background`}
+                  description="Scores, fix lists, and secret scan results refresh once the background worker finishes."
+                  action={
+                    <Link
+                      href="/repositories"
+                      className="inline-flex items-center min-h-[44px] px-2 text-xs font-medium underline underline-offset-4 hover:text-status-info"
+                    >
+                      View sync status
+                    </Link>
+                  }
+                />
+              )}
+            </>
+          ) : undefined
+        }
+      />
 
       {/* Thin-ruled summary metrics strip */}
       <section aria-label="Workspace summary">
         <div className="grid grid-cols-2 md:grid-cols-4 border-t border-b border-border divide-y md:divide-y-0 md:divide-x divide-border bg-card">
-          <div className="p-4 sm:p-5">
-            <p className="text-xs font-mono text-muted-foreground">Avg health</p>
-            <div className="mt-1.5 flex items-baseline gap-2">
-              <span className={`font-serif text-3xl font-normal tabular-nums ${avgScoreMeta.textClass}`}>
-                {avgHealth !== null ? avgHealth : '—'}
-              </span>
-              <span className="text-xs text-muted-foreground">
-                {avgScoreMeta.label}
-              </span>
-            </div>
+          <div className="p-4 sm:p-5 space-y-1.5">
+            <p className="text-[11px] font-mono text-muted-foreground">Avg health</p>
+            <ScoreNumeral score={avgHealth} size="md" />
           </div>
 
-          <div className="p-4 sm:p-5">
-            <p className="text-xs font-mono text-muted-foreground">Open fixes</p>
-            <div className="mt-1.5 flex items-baseline gap-2">
+          <div className="p-4 sm:p-5 space-y-1.5">
+            <p className="text-[11px] font-mono text-muted-foreground">Open fixes</p>
+            <div className="flex items-baseline gap-2">
               <span
-                className={`font-serif text-3xl font-normal tabular-nums ${
-                  openTasks.length > 0 ? 'text-status-warn' : 'text-status-good'
+                className={`font-serif text-3xl font-light tabular-nums ${
+                  rankedTasks.length > 0 ? 'text-status-warn' : 'text-status-good'
                 }`}
               >
-                {openTasks.length}
+                {rankedTasks.length}
               </span>
               <span className="text-xs text-muted-foreground">
-                {openTasks.length === 0 ? 'All clear' : 'Across repos'}
+                {rankedTasks.length === 0 ? 'All clear' : 'Ranked below'}
               </span>
             </div>
           </div>
 
-          <div className="p-4 sm:p-5">
-            <p className="text-xs font-mono text-muted-foreground">Open findings</p>
-            <div className="mt-1.5 flex items-baseline gap-2">
+          <div className="p-4 sm:p-5 space-y-1.5">
+            <p className="text-[11px] font-mono text-muted-foreground">Open findings</p>
+            <div className="flex items-baseline gap-2">
               <span
-                className={`font-serif text-3xl font-normal tabular-nums ${
+                className={`font-serif text-3xl font-light tabular-nums ${
                   openFindings.length > 0 ? 'text-status-danger' : 'text-status-good'
                 }`}
               >
@@ -297,10 +242,10 @@ export default async function DashboardPage() {
             </div>
           </div>
 
-          <div className="p-4 sm:p-5">
-            <p className="text-xs font-mono text-muted-foreground">Connected</p>
-            <div className="mt-1.5 flex items-baseline gap-2">
-              <span className="font-serif text-3xl font-normal tabular-nums text-foreground">
+          <div className="p-4 sm:p-5 space-y-1.5">
+            <p className="text-[11px] font-mono text-muted-foreground">Connected</p>
+            <div className="flex items-baseline gap-2">
+              <span className="font-serif text-3xl font-light tabular-nums text-foreground">
                 {repositories.length}
               </span>
               <Link
@@ -314,84 +259,49 @@ export default async function DashboardPage() {
         </div>
       </section>
 
-      {/* 1. Lead with what needs attention across all repos */}
-      <section aria-labelledby="attention-heading" className="space-y-3">
-        <div className="flex items-baseline justify-between gap-4">
-          <h2
-            id="attention-heading"
-            className="font-serif text-2xl font-normal tracking-tight"
-          >
-            Needs attention this week
-          </h2>
-          {attentionItems.length > 0 && (
+      {/* 1. Lead with ranked fixes across all repos (opens EvidenceDrawer on click) */}
+      <section aria-labelledby="ranked-fixes-heading" className="space-y-3">
+        <div className="flex items-baseline justify-between gap-4 flex-wrap">
+          <div className="space-y-1.5">
+            <SectionMarker>Priority queue</SectionMarker>
+            <h2
+              id="ranked-fixes-heading"
+              className="font-serif text-2xl font-light tracking-[-0.015em]"
+            >
+              Fixes across all repositories
+            </h2>
+          </div>
+          {rankedTasks.length > 0 && (
             <span className="text-xs font-mono text-muted-foreground">
-              Showing {attentionItems.length} priority {attentionItems.length === 1 ? 'item' : 'items'}
+              Select any task to inspect evidence
             </span>
           )}
         </div>
 
-        {attentionItems.length === 0 ? (
-          <AppStatePanel
-            tone="good"
-            icon={<CheckCircle2 className="h-4 w-4 text-status-good" aria-hidden="true" />}
-            title="Nothing urgent right now"
-            description="No failed syncs, open fix tasks, or critical alerts across your connected repositories. Open any repository below to recalculate scores or refresh its fix list."
-          />
-        ) : (
-          <ul className="border-t border-b border-border divide-y divide-border bg-card">
-            {attentionItems.map((item) => (
-              <li key={item.id}>
-                <Link
-                  href={item.href}
-                  className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 px-4 py-3.5 hover:bg-accent/40 transition-colors"
-                >
-                  <div className="min-w-0 space-y-1">
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <SeverityBadge severity={item.severity} />
-                      <span className="text-xs font-mono text-muted-foreground">
-                        {item.repoName}
-                      </span>
-                      <span className="text-[11px] font-mono text-muted-foreground">
-                        · {item.kind}
-                      </span>
-                    </div>
-                    <p className="text-sm font-medium text-foreground truncate">
-                      {item.title}
-                    </p>
-                    <p className="text-xs text-muted-foreground truncate">
-                      {item.detail}
-                    </p>
-                  </div>
-                  <span className="inline-flex items-center gap-1 text-xs font-medium text-status-info shrink-0">
-                    Open
-                    <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
-                  </span>
-                </Link>
-              </li>
-            ))}
-          </ul>
-        )}
+        <OverviewFixList initialTasks={rankedTasks} />
       </section>
 
-      {/* 2. Compact repository list (rows + thin rules) */}
+      {/* 2. Compact repository list */}
       <section aria-labelledby="repos-heading" className="space-y-3">
         <div className="flex items-baseline justify-between gap-4">
-          <h2
-            id="repos-heading"
-            className="font-serif text-2xl font-normal tracking-tight"
-          >
-            Repositories
-          </h2>
+          <div className="space-y-1.5">
+            <SectionMarker>Monitored repositories</SectionMarker>
+            <h2
+              id="repos-heading"
+              className="font-serif text-2xl font-light tracking-[-0.015em]"
+            >
+              Repositories
+            </h2>
+          </div>
           <Link
             href="/repositories"
-            className="text-xs font-medium text-muted-foreground hover:text-foreground underline underline-offset-4"
+            className="inline-flex items-center min-h-[44px] text-xs font-medium text-muted-foreground hover:text-foreground underline underline-offset-4"
           >
             Manage connections
           </Link>
         </div>
 
         <div className="border-t border-b border-border divide-y divide-border bg-card">
-          {/* Desktop column header */}
           <div className="hidden md:grid md:grid-cols-12 gap-4 px-4 py-2.5 text-[11px] font-mono text-muted-foreground bg-secondary/40">
             <span className="col-span-4">Repository</span>
             <span className="col-span-2">Score</span>
@@ -402,88 +312,21 @@ export default async function DashboardPage() {
 
           {repositories.map((repo) => {
             const health = latestScores.get(repo.id)
-            const scoreMeta = getScoreMeta(health?.overall)
-            const openCount = openTasksByRepo.get(repo.id) ?? 0
-            const repoFindings = openFindings.filter(
-              (f) => f.repository_id === repo.id
-            ).length
-
             return (
-              <div
+              <RepoRow
                 key={repo.id}
-                className="px-4 py-3.5 grid grid-cols-1 md:grid-cols-12 gap-3 md:gap-4 items-start md:items-center hover:bg-accent/30 transition-colors"
-              >
-                {/* Repo name & description */}
-                <div className="md:col-span-4 min-w-0">
-                  <Link
-                    href={`/dashboard/${repo.id}`}
-                    className="font-mono text-sm font-medium text-foreground hover:text-status-info hover:underline block truncate"
-                  >
-                    {repo.full_name}
-                  </Link>
-                  {repo.description && (
-                    <p className="text-xs text-muted-foreground truncate mt-0.5">
-                      {repo.description}
-                    </p>
-                  )}
-                </div>
-
-                {/* Score */}
-                <div className="md:col-span-2 flex items-center gap-2">
-                  {health ? (
-                    <>
-                      <span className={`font-serif text-2xl font-normal tabular-nums ${scoreMeta.textClass}`}>
-                        {health.overall}
-                      </span>
-                      <span className="text-[11px] font-mono text-muted-foreground">
-                        {scoreMeta.label}
-                      </span>
-                    </>
-                  ) : (
-                    <CalculateHealthButton repositoryId={repo.id} />
-                  )}
-                </div>
-
-                {/* Open fixes & findings */}
-                <div className="md:col-span-2 flex items-center gap-3 text-xs">
-                  <Link
-                    href={`/dashboard/${repo.id}?tab=fix-list`}
-                    className="font-mono text-foreground hover:underline"
-                  >
-                    {openCount} {openCount === 1 ? 'fix' : 'fixes'}
-                  </Link>
-                  {repoFindings > 0 && (
-                    <Link
-                      href={`/dashboard/${repo.id}?tab=security`}
-                      className="inline-flex items-center gap-1 font-mono text-status-danger hover:underline"
-                    >
-                      <ShieldAlert className="h-3 w-3" aria-hidden="true" />
-                      {repoFindings}
-                    </Link>
-                  )}
-                </div>
-
-                {/* Sync status */}
-                <div className="md:col-span-2">
-                  <SyncStatusBadge status={repo.sync_status} />
-                </div>
-
-                {/* Last sync + link */}
-                <div className="md:col-span-2 flex items-center justify-between md:justify-end gap-3 text-xs text-muted-foreground">
-                  <span className="font-mono">
-                    {repo.last_synced_at
-                      ? formatUtcDateTime(repo.last_synced_at)
-                      : 'Not synced'}
-                  </span>
-                  <Link
-                    href={`/dashboard/${repo.id}`}
-                    aria-label={`Open ${repo.full_name}`}
-                    className="text-foreground hover:text-status-info transition-colors shrink-0"
-                  >
-                    <ArrowRight className="h-4 w-4" aria-hidden="true" />
-                  </Link>
-                </div>
-              </div>
+                id={repo.id}
+                fullName={repo.full_name}
+                description={repo.description}
+                score={health?.overall ?? null}
+                openFixCount={openTasksByRepo.get(repo.id) ?? 0}
+                openFindingCount={
+                  openFindings.filter((f) => f.repository_id === repo.id).length
+                }
+                syncStatus={repo.sync_status}
+                lastSyncedAt={repo.last_synced_at}
+                scoreFallback={<CalculateHealthButton repositoryId={repo.id} />}
+              />
             )
           })}
         </div>

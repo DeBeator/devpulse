@@ -37,7 +37,7 @@ export default function DashboardNav({ onNavigate }: { onNavigate?: () => void }
             href={item.href}
             onClick={onNavigate}
             aria-current={active ? 'page' : undefined}
-            className={`relative flex items-center gap-3 px-3 py-2 text-sm transition-colors ${
+            className={`relative flex items-center gap-3 min-h-[44px] px-3 py-2 text-sm transition-colors ${
               active
                 ? 'bg-sidebar-accent text-sidebar-foreground font-medium border-l-2 border-foreground pl-[10px]'
                 : 'text-muted-foreground hover:text-foreground hover:bg-sidebar-accent/60'

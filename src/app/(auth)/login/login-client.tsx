@@ -65,7 +65,7 @@ export default function LoginActions({
         type="button"
         disabled={submitting}
         onClick={handleContinue}
-        className="w-full inline-flex items-center justify-center gap-2.5 px-5 py-3 text-sm font-medium bg-primary text-primary-foreground hover:opacity-90 active:scale-[0.99] transition-all disabled:opacity-60 disabled:cursor-wait"
+        className="w-full min-h-[44px] inline-flex items-center justify-center gap-2.5 px-5 py-3 text-sm font-medium bg-primary text-primary-foreground hover:opacity-90 active:scale-[0.99] transition-all disabled:opacity-60 disabled:cursor-wait"
       >
         {submitting ? (
           <>

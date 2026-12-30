@@ -3,6 +3,9 @@
 import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { AlertCircle, AlertTriangle } from 'lucide-react'
+import { PageHeader } from '@/components/app/page-header'
+import { SectionMarker } from '@/components/app/section-marker'
+import { ConfirmPanel } from '@/components/app/confirm-panel'
 import { AppStatePanel } from '@/components/app/status-badge'
 
 export default function SettingsPage() {
@@ -11,10 +14,9 @@ export default function SettingsPage() {
   const [emailConfigured, setEmailConfigured] = useState(true)
   const [loading, setLoading] = useState(true)
   const [savingDigest, setSavingDigest] = useState(false)
-  const [confirmDelete, setConfirmDelete] = useState(false)
-  const [deleteText, setDeleteText] = useState('')
   const [deleting, setDeleting] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [deleteError, setDeleteError] = useState<string | null>(null)
   const router = useRouter()
 
   useEffect(() => {
@@ -50,45 +52,42 @@ export default function SettingsPage() {
   }
 
   async function deleteAccount() {
-    if (deleteText !== 'DELETE') return
     try {
       setDeleting(true)
-      setError(null)
+      setDeleteError(null)
       const res = await fetch('/api/account', { method: 'DELETE' })
       const data = await res.json()
       if (!res.ok) throw new Error(data.error ?? 'Failed to delete account')
       router.push('/')
       router.refresh()
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to delete account')
+      setDeleteError(err instanceof Error ? err.message : 'Failed to delete account')
       setDeleting(false)
     }
   }
 
   return (
     <div className="space-y-8 max-w-2xl">
-      <div className="pb-5 border-b border-border">
-        <h1 className="font-serif text-3xl sm:text-4xl font-light tracking-[-0.02em]">
-          Settings
-        </h1>
-        <p className="text-sm text-muted-foreground mt-1">
-          Manage your weekly email digest and account data.
-        </p>
-      </div>
+      <PageHeader
+        marker="Account"
+        title="Settings"
+        description="Manage your weekly email digest and account data."
+      />
 
       {error && (
         <AppStatePanel
           tone="danger"
           icon={<AlertCircle className="h-4 w-4 text-status-danger" aria-hidden="true" />}
-          title="Could not save change"
+          title="Could not save preference"
           description={error}
         />
       )}
 
       {/* Weekly email digest */}
       <section className="border border-border bg-card p-5 sm:p-6 space-y-4">
-        <div className="space-y-1">
-          <h2 className="font-serif text-xl font-normal">Weekly email digest</h2>
+        <div className="space-y-1.5">
+          <SectionMarker>Notifications</SectionMarker>
+          <h2 className="font-serif text-2xl font-light">Weekly email digest</h2>
           <p className="text-xs text-muted-foreground leading-relaxed">
             Receive a weekly summary of repository health scores and open fix tasks at{' '}
             <span className="font-mono text-foreground">{email || 'your account email'}</span>.
@@ -117,7 +116,7 @@ export default function SettingsPage() {
             type="button"
             disabled={loading || savingDigest}
             onClick={toggleDigest}
-            className={`px-3.5 py-2 text-xs font-medium transition-colors disabled:opacity-50 self-start sm:self-auto ${
+            className={`inline-flex items-center justify-center min-h-[44px] px-4 py-2 text-xs font-medium transition-colors disabled:opacity-50 self-start sm:self-auto ${
               digestEnabled
                 ? 'border border-border bg-background text-foreground hover:bg-accent/70'
                 : 'bg-primary text-primary-foreground hover:opacity-90'
@@ -134,8 +133,9 @@ export default function SettingsPage() {
 
       {/* Delete account */}
       <section className="border border-status-danger-border bg-card p-5 sm:p-6 space-y-4">
-        <div className="space-y-1">
-          <h2 className="font-serif text-xl font-normal text-status-danger">
+        <div className="space-y-1.5">
+          <SectionMarker>Danger zone</SectionMarker>
+          <h2 className="font-serif text-2xl font-light text-status-danger">
             Delete account
           </h2>
           <p className="text-xs text-muted-foreground leading-relaxed">
@@ -143,53 +143,17 @@ export default function SettingsPage() {
           </p>
         </div>
 
-        {!confirmDelete ? (
-          <button
-            type="button"
-            onClick={() => setConfirmDelete(true)}
-            className="px-3.5 py-2 text-xs font-medium border border-status-danger-border text-status-danger bg-background hover:bg-status-danger-bg transition-colors"
-          >
-            Delete my account and data
-          </button>
-        ) : (
-          <div className="space-y-3 border-t border-border pt-4">
-            <label
-              htmlFor="delete-confirm"
-              className="block text-xs text-muted-foreground"
-            >
-              Type <span className="font-mono font-semibold text-foreground">DELETE</span> to confirm permanent deletion:
-            </label>
-            <input
-              id="delete-confirm"
-              type="text"
-              value={deleteText}
-              onChange={(e) => setDeleteText(e.target.value)}
-              placeholder="DELETE"
-              className="w-full max-w-xs text-sm bg-background border border-border px-3 py-1.5 font-mono"
-            />
-            <div className="flex items-center gap-2 flex-wrap">
-              <button
-                type="button"
-                disabled={deleteText !== 'DELETE' || deleting}
-                onClick={deleteAccount}
-                className="px-3.5 py-2 text-xs font-medium bg-status-danger text-white hover:opacity-90 disabled:opacity-50 transition-opacity"
-              >
-                {deleting ? 'Deleting account…' : 'Permanently delete'}
-              </button>
-              <button
-                type="button"
-                disabled={deleting}
-                onClick={() => {
-                  setConfirmDelete(false)
-                  setDeleteText('')
-                }}
-                className="px-3.5 py-2 text-xs font-medium border border-border bg-background text-foreground hover:bg-accent/70 disabled:opacity-50 transition-colors"
-              >
-                Cancel
-              </button>
-            </div>
-          </div>
-        )}
+        <ConfirmPanel
+          triggerLabel="Delete my account and data"
+          confirmTitle="Permanently delete your DevPulse account?"
+          confirmDescription="All connected repositories, synced metrics, security findings, fix tasks, and shared client links will be removed immediately."
+          confirmActionLabel="Permanently delete"
+          busyLabel="Deleting account…"
+          requireTypedText="DELETE"
+          onConfirm={deleteAccount}
+          busy={deleting}
+          error={deleteError}
+        />
       </section>
     </div>
   )
