@@ -1,9 +1,11 @@
 import type { FixTaskItem } from '@/lib/tasks/builder'
+import type { ReportBranding } from '@/lib/branding/logo'
 
 export interface ClientReportData {
   repositoryName: string
   generatedAt: string
   expiresAt?: string
+  branding?: ReportBranding
   overallScore: number
   previousScore: number | null
   categories: Array<{
@@ -23,6 +25,7 @@ export interface ClientReportData {
     severity: 'critical' | 'high' | 'medium' | 'low'
     category: string
     summary: string
+    deferred?: boolean
   }>
 }
 

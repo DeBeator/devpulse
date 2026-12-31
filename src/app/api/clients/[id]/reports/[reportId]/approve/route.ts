@@ -70,7 +70,17 @@ export async function POST(
       maintainer_note?: string
     }
 
-    const days = Math.min(Math.max(Number(body.expires_in_days) || 30, 1), 90)
+    const { data: ownerProfile } = await serviceClient
+      .from('profiles')
+      .select('default_report_expiry_days, business_name, business_logo_data_url')
+      .eq('id', user.id)
+      .maybeSingle()
+
+    const defaultDays = ownerProfile?.default_report_expiry_days ?? 30
+    const days = Math.min(
+      Math.max(Number(body.expires_in_days) || defaultDays, 1),
+      90
+    )
     const now = new Date()
     const expiresAt = new Date(
       now.getTime() + days * 24 * 60 * 60 * 1000
@@ -113,6 +123,13 @@ export async function POST(
         clientName: clientRes.data.name,
         maintainerNote: finalNote,
         expiresAt,
+        branding:
+          ownerProfile?.business_name || ownerProfile?.business_logo_data_url
+            ? {
+                businessName: ownerProfile?.business_name ?? null,
+                businessLogoDataUrl: ownerProfile?.business_logo_data_url ?? null,
+              }
+            : savedSnapshot.branding,
       },
       activeRepoIds
     )

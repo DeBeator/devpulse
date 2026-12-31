@@ -1,7 +1,9 @@
 import { createClient } from '@/lib/supabase/server'
+import { createServiceClient } from '@/lib/supabase/service'
+import { validateTaskSnooze } from '@/lib/tasks/snooze'
 import { NextRequest, NextResponse } from 'next/server'
 
-const VALID_STATUSES = new Set(['open', 'done', 'dismissed'])
+const VALID_STATUSES = new Set(['open', 'done', 'dismissed', 'snoozed'])
 
 export async function PATCH(
   request: NextRequest,
@@ -19,12 +21,33 @@ export async function PATCH(
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
 
-    const body = (await request.json()) as { status?: string }
-    if (!body.status || !VALID_STATUSES.has(body.status)) {
+    const body = (await request.json().catch(() => null)) as {
+      status?: string
+      snoozed_until?: unknown
+      snooze_reason?: unknown
+    } | null
+
+    if (!body?.status || !VALID_STATUSES.has(body.status)) {
       return NextResponse.json({ error: 'Invalid status' }, { status: 400 })
     }
 
-    const { data: repository } = await supabase
+    let snoozedUntil: string | null = null
+    let snoozeReason: string | null = null
+
+    if (body.status === 'snoozed') {
+      const validation = validateTaskSnooze(
+        body.snoozed_until,
+        body.snooze_reason
+      )
+      if (!validation.ok) {
+        return NextResponse.json({ error: validation.error }, { status: 400 })
+      }
+      snoozedUntil = validation.snoozedUntil
+      snoozeReason = validation.snoozeReason
+    }
+
+    const serviceClient = createServiceClient()
+    const { data: repository } = await serviceClient
       .from('repositories')
       .select('id')
       .eq('id', id)
@@ -35,16 +58,18 @@ export async function PATCH(
       return NextResponse.json({ error: 'Repository not found' }, { status: 404 })
     }
 
-    const { data: updated, error } = await supabase
+    const { data: updated, error } = await serviceClient
       .from('fix_tasks')
       .update({
         status: body.status,
         resolved_at: body.status === 'done' ? new Date().toISOString() : null,
+        snoozed_until: body.status === 'snoozed' ? snoozedUntil : null,
+        snooze_reason: body.status === 'snoozed' ? snoozeReason : null,
       })
       .eq('id', taskId)
       .eq('repository_id', id)
       .select()
-      .single()
+      .maybeSingle()
 
     if (error || !updated) {
       return NextResponse.json(

@@ -1,4 +1,5 @@
 import type { ClientReportData } from '@/lib/demo/sample-data'
+import { getSafeLogoDataUrl } from '@/lib/branding/logo'
 import { formatUtcDate } from '@/lib/utils'
 
 function statusTextColor(score: number | null): string {
@@ -30,12 +31,34 @@ export default function ClientReportView({
 }) {
   const delta =
     report.previousScore !== null ? report.overallScore - report.previousScore : null
+  const safeLogoUrl = getSafeLogoDataUrl(report.branding?.businessLogoDataUrl)
 
   return (
     <div className="border border-border bg-card text-card-foreground">
       {/* Header */}
-      <div className="paper-grain px-5 py-4 border-b border-border flex items-baseline justify-between gap-4 flex-wrap">
-        <div>
+      <div className="paper-grain px-5 py-4 border-b border-border flex items-start justify-between gap-4 flex-wrap">
+        <div className="space-y-1.5 min-w-0">
+          {(safeLogoUrl || report.branding?.businessName) && (
+            <div className="flex items-center gap-2.5 pb-1">
+              {safeLogoUrl && (
+                /* eslint-disable-next-line @next/next/no-img-element */
+                <img
+                  src={safeLogoUrl}
+                  alt={
+                    report.branding?.businessName
+                      ? `${report.branding.businessName} logo`
+                      : 'Maintainer logo'
+                  }
+                  className="h-7 w-auto max-w-[120px] object-contain border border-border bg-background p-0.5"
+                />
+              )}
+              {report.branding?.businessName && (
+                <span className="text-xs font-medium text-foreground">
+                  {report.branding.businessName}
+                </span>
+              )}
+            </div>
+          )}
           <p className="text-[11px] font-mono text-muted-foreground">
             {isSample ? 'Sample maintenance report' : 'Repository maintenance report'}
           </p>
@@ -161,6 +184,11 @@ export default function ClientReportView({
                   <span className={`font-mono font-medium mr-1.5 capitalize ${severityText(item.severity)}`}>
                     {item.severity}
                   </span>
+                  {item.deferred && (
+                    <span className="inline-flex items-center px-1.5 py-0.5 mr-1.5 text-[10px] font-mono border border-border bg-muted text-muted-foreground">
+                      Deferred
+                    </span>
+                  )}
                   <span className="text-foreground">{item.summary}</span>
                   <span className="text-muted-foreground"> · {item.category}</span>
                 </li>

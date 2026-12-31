@@ -21,10 +21,12 @@ export default function ClientReportPanel({
   repositoryId,
   initialReports,
   previewReport,
+  defaultExpiryDays = 14,
 }: {
   repositoryId: string
   initialReports: ReportLink[]
   previewReport: ClientReportData
+  defaultExpiryDays?: number
 }) {
   const [reports, setReports] = useState<ReportLink[]>(initialReports)
   const [creating, setCreating] = useState(false)
@@ -38,7 +40,7 @@ export default function ClientReportPanel({
       const res = await fetch(`/api/repositories/${repositoryId}/report`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ expires_in_days: 14 }),
+        body: JSON.stringify({ expires_in_days: defaultExpiryDays }),
       })
       const data = await res.json()
       if (!res.ok) throw new Error(data.error ?? 'Failed to create report link')
@@ -100,7 +102,7 @@ export default function ClientReportPanel({
             className="inline-flex items-center justify-center gap-1.5 min-h-[44px] px-4 py-2 text-xs font-medium bg-primary text-primary-foreground hover:opacity-90 disabled:opacity-50 transition-opacity self-start sm:self-auto shrink-0"
           >
             <Link2 className="h-3.5 w-3.5" aria-hidden="true" />
-            {creating ? 'Creating…' : 'Create 14-day Client Link'}
+            {creating ? 'Creating…' : `Create ${defaultExpiryDays}-day Client Link`}
           </button>
         </div>
 

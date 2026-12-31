@@ -12,7 +12,9 @@ export interface FixTaskItem {
   score_impact: string
   target_url: string | null
   target_label: string | null
-  status: 'open' | 'done' | 'dismissed'
+  status: 'open' | 'done' | 'dismissed' | 'snoozed'
+  snoozed_until?: string | null
+  snooze_reason?: string | null
 }
 
 export const TASK_SEVERITY_ORDER: Record<TaskSeverity, number> = {

@@ -1,5 +1,6 @@
 import { randomBytes } from 'crypto'
 import { createClient } from '@/lib/supabase/server'
+import { createServiceClient } from '@/lib/supabase/service'
 import { isEmailDigestEnabled } from '@/lib/email/digest-flag'
 import { NextRequest, NextResponse } from 'next/server'
 
@@ -45,7 +46,8 @@ export async function PATCH(request: NextRequest) {
     )
   }
 
-  const { data: existing } = await supabase
+  const serviceClient = createServiceClient()
+  const { data: existing } = await serviceClient
     .from('profiles')
     .select('digest_unsubscribe_token')
     .eq('id', user.id)
@@ -54,7 +56,7 @@ export async function PATCH(request: NextRequest) {
   const token =
     existing?.digest_unsubscribe_token || randomBytes(24).toString('base64url')
 
-  const { error } = await supabase
+  const { error } = await serviceClient
     .from('profiles')
     .update({
       weekly_digest_enabled: enabled,

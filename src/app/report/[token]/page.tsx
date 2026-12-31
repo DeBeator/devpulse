@@ -9,6 +9,8 @@ import {
 } from '@/lib/github/repo-access'
 import ClientReportView from '@/components/client-report-view'
 import type { ClientReportData } from '@/lib/demo/sample-data'
+import { getSafeLogoDataUrl } from '@/lib/branding/logo'
+import { buildSingleRepoReportOpenItems } from '@/lib/reports/single-repo-report'
 
 export const metadata: Metadata = {
   title: 'Repository Maintenance Report — DevPulse',
@@ -77,10 +79,10 @@ export default async function PublicClientReportPage({ params }: ReportPageProps
       .eq('repository_id', reportLink.repository_id)
       .order('calculated_at', { ascending: false })
       .limit(5),
-    // Never select commit messages, contributor emails, or secret file paths
+    // Never select commit messages, contributor emails, private snooze reasons, or secret file paths
     supabase
       .from('fix_tasks')
-      .select('severity, category, title, status')
+      .select('severity, category, title, status, snoozed_until')
       .eq('repository_id', reportLink.repository_id),
     supabase
       .from('security_findings')
@@ -158,25 +160,11 @@ export default async function PublicClientReportPage({ params }: ReportPageProps
           : t.title,
     }))
 
-  const openItems: ClientReportData['openItems'] = []
-
-  if (openFindings.length > 0) {
-    const crit = openFindings.filter((f) => f.severity === 'critical').length
-    openItems.push({
-      severity: crit > 0 ? 'critical' : 'high',
-      category: 'Security',
-      summary: `${openFindings.length} open security finding${openFindings.length === 1 ? '' : 's'} under review`,
-    })
-  }
-
-  for (const task of tasks) {
-    if (task.status !== 'open' || task.category === 'security') continue
-    openItems.push({
-      severity: task.severity as 'critical' | 'high' | 'medium' | 'low',
-      category: task.category.replace('_', ' '),
-      summary: task.title,
-    })
-  }
+  const openItems = buildSingleRepoReportOpenItems({
+    openFindings,
+    tasks,
+    limit: 12,
+  })
 
   const trend = [...scores].reverse().map((s) => ({
     date: new Date(s.calculated_at).toLocaleDateString('en-US', {
@@ -186,10 +174,26 @@ export default async function PublicClientReportPage({ params }: ReportPageProps
     score: s.overall,
   }))
 
+  const { data: ownerProfile } = await supabase
+    .from('profiles')
+    .select('business_name, business_logo_data_url')
+    .eq('id', repoRes.data.user_id)
+    .maybeSingle()
+
+  const safeLogo = getSafeLogoDataUrl(ownerProfile?.business_logo_data_url)
+  const branding =
+    ownerProfile?.business_name || safeLogo
+      ? {
+          businessName: ownerProfile?.business_name ?? null,
+          businessLogoDataUrl: safeLogo,
+        }
+      : undefined
+
   const reportData: ClientReportData = {
     repositoryName: repoRes.data.full_name,
     generatedAt: reportLink.created_at,
     expiresAt: reportLink.expires_at,
+    branding,
     overallScore: latest?.overall ?? 0,
     previousScore: previous?.overall ?? null,
     categories: [
@@ -203,7 +207,7 @@ export default async function PublicClientReportPage({ params }: ReportPageProps
     ],
     trend,
     fixedThisPeriod,
-    openItems: openItems.slice(0, 12),
+    openItems,
   }
 
   return (

@@ -35,6 +35,9 @@ import {
 } from '@/components/app/status-badge'
 import type { ClientReportData } from '@/lib/demo/sample-data'
 import { TASK_SEVERITY_ORDER, type TaskSeverity } from '@/lib/tasks/builder'
+import { getEffectiveTaskStatus } from '@/lib/tasks/snooze'
+import { buildSingleRepoReportOpenItems } from '@/lib/reports/single-repo-report'
+import { getSafeLogoDataUrl } from '@/lib/branding/logo'
 import { GITHUB_USER_TOKEN_COOKIE } from '@/lib/github/user-installations'
 import { enforceUserRepoAccess } from '@/lib/github/repo-access'
 import { formatUtcDateTime } from '@/lib/utils'
@@ -237,7 +240,7 @@ export default async function RepositoryDetailPage({ params, searchParams }: Pro
     }
   }
 
-  const [healthRes, insightsRes, scansRes, findingsRes, tasksRes, reportsRes] = await Promise.all([
+  const [healthRes, insightsRes, scansRes, findingsRes, tasksRes, reportsRes, profileRes] = await Promise.all([
     supabase
       .from('health_scores')
       .select('*')
@@ -271,6 +274,11 @@ export default async function RepositoryDetailPage({ params, searchParams }: Pro
       .eq('repository_id', id)
       .is('revoked_at', null)
       .order('created_at', { ascending: false }),
+    supabase
+      .from('profiles')
+      .select('default_report_expiry_days, business_name, business_logo_data_url')
+      .eq('id', user.id)
+      .maybeSingle(),
   ])
 
   const healthScores = healthRes.data ?? []
@@ -279,11 +287,18 @@ export default async function RepositoryDetailPage({ params, searchParams }: Pro
   const insightsData = insightsRes.data ?? []
   const securityScans = scansRes.data ?? []
   const initialReports = reportsRes.data ?? []
-  const initialTasks = [...(tasksRes.data ?? [])].sort(
-    (a, b) =>
-      (TASK_SEVERITY_ORDER[a.severity as TaskSeverity] ?? 99) -
-      (TASK_SEVERITY_ORDER[b.severity as TaskSeverity] ?? 99)
-  )
+  const initialTasks = [...(tasksRes.data ?? [])]
+    .map((t) => {
+      const effectiveStatus = getEffectiveTaskStatus(t.status, t.snoozed_until)
+      return effectiveStatus === 'open' && t.status === 'snoozed'
+        ? { ...t, status: 'open', snoozed_until: null, snooze_reason: null }
+        : { ...t, status: effectiveStatus }
+    })
+    .sort(
+      (a, b) =>
+        (TASK_SEVERITY_ORDER[a.severity as TaskSeverity] ?? 99) -
+        (TASK_SEVERITY_ORDER[b.severity as TaskSeverity] ?? 99)
+    )
   const severityOrder: Record<string, number> = {
     critical: 0,
     high: 1,
@@ -309,23 +324,11 @@ export default async function RepositoryDetailPage({ params, searchParams }: Pro
           : t.title,
     }))
 
-  const previewOpenItems: ClientReportData['openItems'] = []
-  if (securityFindings.length > 0) {
-    const critCount = securityFindings.filter((f) => f.severity === 'critical').length
-    previewOpenItems.push({
-      severity: critCount > 0 ? 'critical' : 'high',
-      category: 'Security',
-      summary: `${securityFindings.length} open security finding${securityFindings.length === 1 ? '' : 's'} under review`,
-    })
-  }
-  for (const task of initialTasks) {
-    if (task.status !== 'open' || task.category === 'security') continue
-    previewOpenItems.push({
-      severity: task.severity as 'critical' | 'high' | 'medium' | 'low',
-      category: task.category.replace('_', ' '),
-      summary: task.title,
-    })
-  }
+  const previewOpenItems = buildSingleRepoReportOpenItems({
+    openFindings: securityFindings,
+    tasks: initialTasks,
+    limit: 12,
+  })
 
   const trend = [...healthScores].reverse().map((s) => ({
     date: new Date(s.calculated_at).toLocaleDateString('en-US', {
@@ -336,6 +339,16 @@ export default async function RepositoryDetailPage({ params, searchParams }: Pro
     score: s.overall,
   }))
 
+  const defaultExpiryDays = profileRes.data?.default_report_expiry_days ?? 14
+  const safeLogo = getSafeLogoDataUrl(profileRes.data?.business_logo_data_url)
+  const reportBranding =
+    profileRes.data?.business_name || safeLogo
+      ? {
+          businessName: profileRes.data?.business_name ?? null,
+          businessLogoDataUrl: safeLogo,
+        }
+      : undefined
+
   const previewReport: ClientReportData = {
     repositoryName: repository.full_name,
     generatedAt:
@@ -344,6 +357,7 @@ export default async function RepositoryDetailPage({ params, searchParams }: Pro
       repository.last_synced_at ??
       repository.created_at,
     expiresAt: initialReports[0]?.expires_at,
+    branding: reportBranding,
     overallScore: healthScore?.overall ?? 0,
     previousScore,
     categories: [
@@ -608,6 +622,7 @@ export default async function RepositoryDetailPage({ params, searchParams }: Pro
                 repositoryId={id}
                 initialReports={initialReports}
                 previewReport={previewReport}
+                defaultExpiryDays={defaultExpiryDays}
               />
             </section>
           ),

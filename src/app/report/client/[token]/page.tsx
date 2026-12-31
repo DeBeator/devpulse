@@ -12,6 +12,7 @@ import {
   type MonthlyClientReportSnapshot,
 } from '@/lib/reports/monthly-client-report'
 import { MonthlyReportSheet } from '@/components/app/monthly-report-sheet'
+import { getSafeLogoDataUrl } from '@/lib/branding/logo'
 import { EmptyState } from '@/components/app/empty-state'
 import { DevPulseLogoMark } from '@/components/landing/hero-illustrations'
 import { Clock } from 'lucide-react'
@@ -147,9 +148,33 @@ export default async function PublicMonthlyClientReportPage({
     }
   }
 
+  let branding = rawSnapshot.branding
+    ? {
+        businessName: rawSnapshot.branding.businessName ?? null,
+        businessLogoDataUrl: getSafeLogoDataUrl(
+          rawSnapshot.branding.businessLogoDataUrl
+        ),
+      }
+    : undefined
+  if (!branding) {
+    const { data: ownerProfile } = await supabase
+      .from('profiles')
+      .select('business_name, business_logo_data_url')
+      .eq('id', report.user_id)
+      .maybeSingle()
+    const safeLogo = getSafeLogoDataUrl(ownerProfile?.business_logo_data_url)
+    if (ownerProfile?.business_name || safeLogo) {
+      branding = {
+        businessName: ownerProfile?.business_name ?? null,
+        businessLogoDataUrl: safeLogo,
+      }
+    }
+  }
+
   const filteredSnapshot = filterSnapshotForActiveRepos(
     {
       ...rawSnapshot,
+      branding,
       expiresAt: report.expires_at ?? rawSnapshot.expiresAt,
     },
     activeRepoIds

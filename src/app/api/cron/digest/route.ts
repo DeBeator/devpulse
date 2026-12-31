@@ -2,6 +2,7 @@ import { timingSafeEqual } from 'crypto'
 import { Resend } from 'resend'
 import { createServiceClient } from '@/lib/supabase/service'
 import { isEmailDigestEnabled } from '@/lib/email/digest-flag'
+import { classifyTaskForReport } from '@/lib/tasks/snooze'
 import { getInstallationOctokit, isGitHubAppConfigured } from '@/lib/github/app'
 import {
   isRateLimitOrServerError,
@@ -133,9 +134,9 @@ export async function GET(request: Request) {
         .order('calculated_at', { ascending: false }),
       supabase
         .from('fix_tasks')
-        .select('repository_id, severity, title')
+        .select('repository_id, severity, title, status, snoozed_until')
         .in('repository_id', repoIds)
-        .eq('status', 'open'),
+        .in('status', ['open', 'snoozed']),
     ])
 
     const latestScore = new Map<string, number>()
@@ -147,8 +148,23 @@ export async function GET(request: Request) {
 
     const lines = activeRepos.map((r) => {
       const score = latestScore.get(r.id)
-      const openTasks = (tasksRes.data ?? []).filter((t) => t.repository_id === r.id)
-      return `- ${r.full_name}: ${score !== undefined ? `${score}/100` : 'No score'} (${openTasks.length} open task${openTasks.length === 1 ? '' : 's'})`
+      const repoTasks = (tasksRes.data ?? []).filter(
+        (t) => t.repository_id === r.id
+      )
+      let openCount = 0
+      let deferredCount = 0
+      for (const t of repoTasks) {
+        const { included, deferred } = classifyTaskForReport(
+          t.status ?? 'open',
+          t.snoozed_until
+        )
+        if (!included) continue
+        openCount++
+        if (deferred) deferredCount++
+      }
+      const deferredNote =
+        deferredCount > 0 ? `, ${deferredCount} deferred` : ''
+      return `- ${r.full_name}: ${score !== undefined ? `${score}/100` : 'No score'} (${openCount} open task${openCount === 1 ? '' : 's'}${deferredNote})`
     })
 
     const unsubUrl = `${appUrl}/api/digest/unsubscribe?token=${encodeURIComponent(

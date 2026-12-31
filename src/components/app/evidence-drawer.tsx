@@ -1,11 +1,12 @@
 'use client'
 
-import { useEffect } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 import Link from 'next/link'
 import { usePathname, useSearchParams } from 'next/navigation'
 import { AnimatePresence, motion } from 'framer-motion'
-import { Check, ExternalLink, RotateCcw, X } from 'lucide-react'
+import { Check, Clock, ExternalLink, RotateCcw, X } from 'lucide-react'
 import type { FixTaskItem } from '@/lib/tasks/builder'
+import { formatUtcDate } from '@/lib/utils'
 import { SeverityBadge } from './status-badge'
 import { SectionMarker } from './section-marker'
 
@@ -21,13 +22,29 @@ interface EvidenceDrawerProps {
     task: DrawerTask,
     status: 'done' | 'dismissed' | 'open'
   ) => Promise<void> | void
+  onSnooze?: (
+    task: DrawerTask,
+    snoozedUntil: string,
+    snoozeReason: string
+  ) => Promise<void> | void
   busy?: boolean
+}
+
+function defaultSnoozeDate(): string {
+  const d = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000)
+  return d.toISOString().slice(0, 10)
+}
+
+function minSnoozeDate(): string {
+  const d = new Date(Date.now() + 24 * 60 * 60 * 1000)
+  return d.toISOString().slice(0, 10)
 }
 
 export function EvidenceDrawer({
   task,
   onClose,
   onUpdateStatus,
+  onSnooze,
   busy = false,
 }: EvidenceDrawerProps) {
   const pathname = usePathname()
@@ -39,6 +56,13 @@ export function EvidenceDrawer({
       (!currentTab || currentTab === 'fix-list')
   )
 
+  const [snoozeForKey, setSnoozeForKey] = useState<string | null>(null)
+  const [snoozeDate, setSnoozeDate] = useState(defaultSnoozeDate)
+  const [snoozeReason, setSnoozeReason] = useState('')
+  const [snoozeError, setSnoozeError] = useState<string | null>(null)
+
+  const showSnoozeForm = Boolean(task && snoozeForKey === task.task_key)
+
   useEffect(() => {
     if (!task) return
     function onKeyDown(e: KeyboardEvent) {
@@ -47,6 +71,23 @@ export function EvidenceDrawer({
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [task, onClose])
+
+  async function handleSnoozeSubmit(e: FormEvent) {
+    e.preventDefault()
+    if (!task || !onSnooze) return
+    const trimmed = snoozeReason.trim()
+    if (!trimmed) {
+      setSnoozeError('Add a brief reason for snoozing this task.')
+      return
+    }
+    if (!snoozeDate) {
+      setSnoozeError('Pick a wake-up date.')
+      return
+    }
+    setSnoozeError(null)
+    await onSnooze(task, snoozeDate, trimmed)
+    setSnoozeForKey(null)
+  }
 
   return (
     <AnimatePresence>
@@ -142,6 +183,22 @@ export function EvidenceDrawer({
                       {task.status}
                     </dd>
                   </div>
+                  {task.status === 'snoozed' && task.snoozed_until && (
+                    <div className="py-2.5 flex items-baseline justify-between gap-4">
+                      <dt className="font-mono text-muted-foreground">Snoozed until</dt>
+                      <dd className="font-mono text-status-warn text-right">
+                        {formatUtcDate(task.snoozed_until)}
+                      </dd>
+                    </div>
+                  )}
+                  {task.status === 'snoozed' && task.snooze_reason && (
+                    <div className="py-2.5 flex items-baseline justify-between gap-4">
+                      <dt className="font-mono text-muted-foreground">Snooze reason</dt>
+                      <dd className="text-foreground text-right">
+                        {task.snooze_reason}
+                      </dd>
+                    </div>
+                  )}
                   {task.target_label && (
                     <div className="py-2.5 flex items-baseline justify-between gap-4">
                       <dt className="font-mono text-muted-foreground">Reference</dt>
@@ -152,6 +209,73 @@ export function EvidenceDrawer({
                   )}
                 </dl>
               </section>
+
+              {showSnoozeForm && task.status === 'open' && onSnooze && (
+                <form
+                  onSubmit={handleSnoozeSubmit}
+                  className="border border-border bg-background/70 p-4 space-y-3"
+                >
+                  <SectionMarker>Snooze task</SectionMarker>
+                  <div className="space-y-1.5">
+                    <label
+                      htmlFor="snooze-date"
+                      className="block text-xs font-mono text-muted-foreground"
+                    >
+                      Snooze until
+                    </label>
+                    <input
+                      id="snooze-date"
+                      type="date"
+                      min={minSnoozeDate()}
+                      value={snoozeDate}
+                      onChange={(e) => setSnoozeDate(e.target.value)}
+                      required
+                      className="w-full min-h-[40px] px-2.5 text-xs font-mono border border-input bg-card text-foreground"
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <label
+                      htmlFor="snooze-reason"
+                      className="block text-xs font-mono text-muted-foreground"
+                    >
+                      Reason
+                    </label>
+                    <input
+                      id="snooze-reason"
+                      type="text"
+                      maxLength={300}
+                      value={snoozeReason}
+                      onChange={(e) => setSnoozeReason(e.target.value)}
+                      placeholder="e.g. Waiting for client sign-off next sprint"
+                      required
+                      className="w-full min-h-[40px] px-2.5 text-xs border border-input bg-card text-foreground placeholder:text-muted-foreground"
+                    />
+                  </div>
+                  {snoozeError && (
+                    <p className="text-xs text-status-danger">{snoozeError}</p>
+                  )}
+                  <div className="flex items-center gap-2 pt-1">
+                    <button
+                      type="submit"
+                      disabled={busy}
+                      className="inline-flex items-center justify-center gap-1.5 min-h-[40px] px-3.5 text-xs font-medium bg-primary text-primary-foreground hover:opacity-90 disabled:opacity-50"
+                    >
+                      <Clock className="h-3.5 w-3.5" aria-hidden="true" />
+                      Confirm snooze
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSnoozeForKey(null)
+                        setSnoozeError(null)
+                      }}
+                      className="inline-flex items-center justify-center min-h-[40px] px-3 text-xs font-medium border border-border bg-card text-muted-foreground hover:text-foreground"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                </form>
+              )}
 
               {task.repository_id && !isAlreadyOnRepoFixList && (
                 <div className="pt-1">
@@ -180,6 +304,22 @@ export function EvidenceDrawer({
                       <Check className="h-3.5 w-3.5" aria-hidden="true" />
                       Mark done
                     </button>
+                    {onSnooze && !showSnoozeForm && (
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => {
+                          setSnoozeDate(defaultSnoozeDate())
+                          setSnoozeReason('')
+                          setSnoozeError(null)
+                          setSnoozeForKey(task.task_key)
+                        }}
+                        className="inline-flex items-center justify-center gap-1.5 min-h-[44px] px-3.5 py-2 text-xs font-medium border border-border bg-card text-foreground hover:bg-accent/70 disabled:opacity-50 transition-colors"
+                      >
+                        <Clock className="h-3.5 w-3.5" aria-hidden="true" />
+                        Snooze
+                      </button>
+                    )}
                     <button
                       type="button"
                       disabled={busy}
