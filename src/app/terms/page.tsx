@@ -91,8 +91,8 @@ export default function TermsPage() {
             </h2>
             <p className="text-muted-foreground">
               You may uninstall the GitHub App on GitHub, disconnect individual repositories, delete clients, or delete your entire DevPulse account at any time from{' '}
-              <Link href="/dashboard/settings" className="underline text-foreground">
-                Settings
+              <Link href="/dashboard/profile" className="underline text-foreground">
+                Profile
               </Link>
               .
             </p>

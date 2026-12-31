@@ -18,7 +18,7 @@ import {
   ExternalLink,
   LogOut,
   Menu,
-  Settings,
+  User,
   X,
 } from 'lucide-react'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
@@ -243,7 +243,7 @@ function AccountMenu({
 
           <div className="py-1">
             <Link
-              href="/dashboard/settings"
+              href="/dashboard/profile"
               role="menuitem"
               onClick={() => {
                 setOpen(false)
@@ -252,8 +252,8 @@ function AccountMenu({
               className={itemClass}
             >
               <span className="inline-flex items-center gap-2.5">
-                <Settings className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />
-                Account settings
+                <User className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />
+                Profile
               </span>
             </Link>
 
@@ -263,7 +263,7 @@ function AccountMenu({
               rel="noopener noreferrer"
               role="menuitem"
               onClick={() => setOpen(false)}
-              className={itemClass}
+              className={`relative ${itemClass}`}
             >
               <span className="inline-flex items-center gap-2.5">
                 <ExternalLink className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />
@@ -302,7 +302,9 @@ function getHeaderBreadcrumb(pathname: string): Array<{ label: string; href?: st
   if (pathname === '/dashboard/analytics') return [{ label: 'Analytics' }]
   if (pathname === '/dashboard/security') return [{ label: 'Security' }]
   if (pathname === '/dashboard/insights') return [{ label: 'Insights' }]
-  if (pathname === '/dashboard/settings') return [{ label: 'Settings' }]
+  if (pathname === '/dashboard/profile' || pathname === '/dashboard/settings') {
+    return [{ label: 'Profile' }]
+  }
 
   const repoAnalyticsMatch = pathname.match(/^\/dashboard\/([^/]+)\/analytics$/)
   if (repoAnalyticsMatch) {
@@ -488,7 +490,7 @@ export default function AppShell({
 
           <main
             id="main-scroll"
-            className="flex-1 overflow-y-auto px-4 py-6 sm:px-6 lg:px-8"
+            className="relative flex-1 overflow-y-auto px-4 py-6 sm:px-6 lg:px-8"
           >
             <ScrollToTop />
             <div className="max-w-6xl mx-auto">{children}</div>

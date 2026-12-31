@@ -24,13 +24,13 @@ export async function GET() {
       supabase
         .from('profiles')
         .select(
-          'id, email, full_name, avatar_url, weekly_digest_enabled, default_report_expiry_days, business_name, business_logo_data_url'
+          'id, email, full_name, avatar_url, created_at, weekly_digest_enabled, default_report_expiry_days, business_name, business_logo_data_url'
         )
         .eq('id', user.id)
         .maybeSingle(),
       supabase
         .from('github_accounts')
-        .select('github_id, github_username')
+        .select('github_id, github_login')
         .eq('user_id', user.id)
         .maybeSingle(),
       supabase
@@ -39,6 +39,14 @@ export async function GET() {
         .eq('user_id', user.id)
         .order('created_at', { ascending: false }),
     ])
+
+    const queryErr = profileRes.error ?? ghAccountRes.error ?? installationsRes.error
+    if (queryErr) {
+      return NextResponse.json(
+        { error: `Failed to load profile data: ${queryErr.message}` },
+        { status: 500 }
+      )
+    }
 
     const installations = installationsRes.data ?? []
     let githubAccessUrl =
@@ -67,7 +75,8 @@ export async function GET() {
           profile?.avatar_url ??
           (user.user_metadata?.avatar_url as string | undefined) ??
           null,
-        github_username: ghAccountRes.data?.github_username ?? null,
+        created_at: profile?.created_at ?? user.created_at ?? null,
+        github_login: ghAccountRes.data?.github_login ?? null,
         github_id: ghAccountRes.data?.github_id ?? null,
       },
       github: {
