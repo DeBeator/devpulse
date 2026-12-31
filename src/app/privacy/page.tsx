@@ -133,8 +133,8 @@ export default function PrivacyPage() {
                 only when you send a prompt in the repository AI assistant. DevPulse sends your prompt, recent chat turns, repository name/description, health scores, active insights, and aggregate counts. Source code and secret values are never sent.
               </li>
               <li>
-                <strong className="text-foreground font-medium">Resend (optional):</strong>{' '}
-                only if you opt into the weekly email digest. DevPulse sends your account email address and weekly repository summary. Every digest includes a one-click unsubscribe link.
+                <strong className="text-foreground font-medium">Resend (in development, disabled by default):</strong>{' '}
+                weekly email digests are off by default unless explicitly enabled on the server and opted into by you. When enabled, DevPulse sends your account email address and weekly repository summary, and every digest includes a one-click unsubscribe link.
               </li>
             </ul>
           </section>

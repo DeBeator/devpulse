@@ -405,7 +405,7 @@ export default function LifecycleStepper() {
                       <div className="space-y-3 sm:space-y-4">
                         <div className="flex items-center justify-between gap-2 border-b border-[#2C1E18]/10 dark:border-[#F5ECE2]/10 pb-2.5">
                           <span className="text-[11px] sm:text-xs font-mono text-[#6B574C] dark:text-[#B5A497] truncate">
-                            Redacted client link + weekly email
+                            Redacted client report link
                           </span>
                           <span className="text-[10px] sm:text-[11px] font-mono px-2 py-0.5 bg-[#3D55C9]/15 text-[#3D55C9] dark:text-[#7B9BFF] shrink-0">
                             noindex · revocable
@@ -437,7 +437,7 @@ export default function LifecycleStepper() {
                         </div>
                         <div className="pt-1 flex items-center justify-between gap-2 flex-wrap">
                           <p className="text-[11px] sm:text-xs text-[#5E4B41] dark:text-[#B5A497]">
-                            Opt-in weekly digest emails include one-click unsubscribe.
+                            Links expire automatically and can be revoked at any time.
                           </p>
                           <Link
                             href="/demo"
