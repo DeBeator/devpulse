@@ -1,12 +1,13 @@
 import { createClient } from '@/lib/supabase/server'
 import { createServiceClient } from '@/lib/supabase/service'
 import { cookies } from 'next/headers'
-import { notFound } from 'next/navigation'
 import Link from 'next/link'
 import {
+  AlertCircle,
   AlertTriangle,
   BarChart2,
   Clock,
+  GitBranch,
   Loader2,
   Minus,
   ShieldOff,
@@ -21,7 +22,8 @@ import FixListPanel from './fix-list-panel'
 import ClientReportPanel from './client-report-panel'
 import DisconnectRepoButton from './disconnect-repo-button'
 import SyncRepoButton from './sync-repo-button'
-import RepoTabs, { parseRepoTab } from './repo-tabs'
+import RepoTabs from './repo-tabs'
+import { parseRepoTab } from './repo-tab-utils'
 import { PageHeader } from '@/components/app/page-header'
 import { SectionMarker } from '@/components/app/section-marker'
 import { ScoreNumeral } from '@/components/app/score-numeral'
@@ -99,14 +101,74 @@ export default async function RepositoryDetailPage({ params, searchParams }: Pro
   const { data: { user } } = await supabase.auth.getUser()
   if (!user) return null
 
-  const { data: repository } = await supabase
+  const { data: repository, error: repoError } = await supabase
     .from('repositories')
     .select('*')
     .eq('id', id)
     .eq('user_id', user.id)
-    .single()
+    .maybeSingle()
 
-  if (!repository) notFound()
+  if (repoError) {
+    return (
+      <div className="max-w-xl mx-auto py-12">
+        <EmptyState
+          tone="danger"
+          icon={<AlertCircle className="h-5 w-5 text-status-danger" aria-hidden="true" />}
+          title="Could not load repository"
+          description="There was a problem loading this repository. Please try again or return to your overview."
+          action={
+            <div className="flex items-center gap-2 flex-wrap justify-center">
+              <Link
+                href="/dashboard"
+                className="inline-flex items-center justify-center min-h-[44px] px-4 py-2 text-xs font-medium bg-primary text-primary-foreground hover:opacity-90 transition-opacity"
+              >
+                Back to Overview
+              </Link>
+              <Link
+                href="/repositories"
+                className="inline-flex items-center justify-center min-h-[44px] px-4 py-2 text-xs font-medium border border-border bg-card text-foreground hover:bg-accent/70 transition-colors"
+              >
+                Manage repositories
+              </Link>
+            </div>
+          }
+        />
+      </div>
+    )
+  }
+
+  if (!repository) {
+    return (
+      <div className="max-w-xl mx-auto py-12">
+        <EmptyState
+          icon={<GitBranch className="h-5 w-5 text-muted-foreground" aria-hidden="true" />}
+          title="Repository not found or disconnected"
+          description="This repository is no longer connected to your DevPulse account, or you do not have access to it. You can reconnect it from Repositories."
+          action={
+            <div className="flex items-center gap-2 flex-wrap justify-center">
+              <Link
+                href="/repositories"
+                className="inline-flex items-center justify-center min-h-[44px] px-4 py-2 text-xs font-medium bg-primary text-primary-foreground hover:opacity-90 transition-opacity"
+              >
+                Go to Repositories
+              </Link>
+              <Link
+                href="/dashboard"
+                className="inline-flex items-center justify-center min-h-[44px] px-4 py-2 text-xs font-medium border border-border bg-card text-foreground hover:bg-accent/70 transition-colors"
+              >
+                Back to Overview
+              </Link>
+            </div>
+          }
+        />
+      </div>
+    )
+  }
+
+  const returnPath =
+    initialTab === 'fix-list'
+      ? `/dashboard/${id}`
+      : `/dashboard/${id}?tab=${initialTab}`
 
   // Re-check user access to this repository before showing its data
   const [sessionRes, cookieStore] = await Promise.all([
@@ -136,7 +198,7 @@ export default async function RepositoryDetailPage({ params, searchParams }: Pro
             description={`Sign in again to confirm your GitHub access to ${repository.full_name}.`}
             action={
               <a
-                href={`/auth/login?next=${encodeURIComponent(`/dashboard/${id}`)}`}
+                href={`/auth/login?next=${encodeURIComponent(returnPath)}`}
                 className="inline-flex items-center justify-center min-h-[44px] px-4 py-2 text-xs font-medium bg-primary text-primary-foreground hover:opacity-90 transition-opacity"
               >
                 Sign in again
@@ -156,10 +218,18 @@ export default async function RepositoryDetailPage({ params, searchParams }: Pro
             title="Repository access revoked"
             description={`Your GitHub account no longer has access to ${repository.full_name}. Repository data and any shared client reports have been cut off.`}
             action={
-              <DisconnectRepoButton
-                repositoryId={id}
-                repoFullName={repository.full_name}
-              />
+              <div className="flex items-center gap-2 flex-wrap justify-center">
+                <DisconnectRepoButton
+                  repositoryId={id}
+                  repoFullName={repository.full_name}
+                />
+                <Link
+                  href="/repositories"
+                  className="inline-flex items-center justify-center min-h-[44px] px-4 py-2 text-xs font-medium border border-border bg-card text-foreground hover:bg-accent/70 transition-colors"
+                >
+                  Manage repositories
+                </Link>
+              </div>
             }
           />
         </div>
