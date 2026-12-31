@@ -275,3 +275,35 @@
     transparent 100%
   );
 }
+
+/* Claude-style editorial text shimmer for assistant thinking state */
+@keyframes assistant-shimmer-sweep {
+  0% {
+    background-position: 120% 0;
+  }
+  100% {
+    background-position: -120% 0;
+  }
+}
+
+.assistant-text-shimmer {
+  background-image: linear-gradient(
+    110deg,
+    var(--muted-foreground) 32%,
+    var(--foreground) 50%,
+    var(--muted-foreground) 68%
+  );
+  background-size: 240% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: assistant-shimmer-sweep 2.2s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .assistant-text-shimmer {
+    background-image: none;
+    color: var(--muted-foreground);
+    animation: none !important;
+  }
+}
