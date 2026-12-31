@@ -24,6 +24,7 @@ import {
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import ThemeToggle from '@/components/theme-toggle'
 import ScrollToTop from '@/components/scroll-to-top'
+import { AlertsMenu } from '@/components/app/alerts-menu'
 import { DevPulseLogoMark } from '@/components/landing/hero-illustrations'
 import DashboardNav from './nav'
 
@@ -473,6 +474,7 @@ export default function AppShell({
             </div>
 
             <div className="flex items-center gap-1.5 shrink-0">
+              <AlertsMenu />
               <ThemeToggle />
               <AccountMenu
                 userLabel={userLabel}

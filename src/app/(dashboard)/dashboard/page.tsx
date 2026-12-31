@@ -16,6 +16,7 @@ import {
 import { AppStatePanel, SyncStatusBadge } from '@/components/app/status-badge'
 import type { DrawerTask } from '@/components/app/evidence-drawer'
 import { TASK_SEVERITY_ORDER, type TaskSeverity } from '@/lib/tasks/builder'
+import { getEffectiveTaskStatus } from '@/lib/tasks/snooze'
 
 export default async function DashboardPage() {
   const supabase = await createClient()
@@ -68,7 +69,7 @@ export default async function DashboardPage() {
             .from('fix_tasks')
             .select('*')
             .in('repository_id', repoIds)
-            .eq('status', 'open')
+            .in('status', ['open', 'snoozed'])
         : Promise.resolve({ data: [] }),
       repoIds.length > 0
         ? supabase
@@ -182,6 +183,9 @@ export default async function DashboardPage() {
   const openFindings = findingsRes.data ?? []
 
   const rankedTasks: DrawerTask[] = [...(tasksRes.data ?? [])]
+    .filter(
+      (task) => getEffectiveTaskStatus(task.status, task.snoozed_until) === 'open'
+    )
     .sort(
       (a, b) =>
         (TASK_SEVERITY_ORDER[a.severity as TaskSeverity] ?? 99) -
@@ -197,7 +201,9 @@ export default async function DashboardPage() {
       score_impact: task.score_impact,
       target_url: task.target_url,
       target_label: task.target_label,
-      status: task.status as 'open' | 'done' | 'dismissed',
+      status: 'open' as const,
+      snoozed_until: null,
+      snooze_reason: null,
       repository_id: task.repository_id,
       repository_name: repoMap.get(task.repository_id)?.full_name ?? 'Repository',
     }))

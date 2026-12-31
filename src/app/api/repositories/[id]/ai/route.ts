@@ -1,6 +1,10 @@
 import { GoogleGenerativeAI } from '@google/generative-ai'
 import { createClient } from '@/lib/supabase/server'
 import { buildSystemPrompt } from '@/lib/ai/context'
+import {
+  classifyGeminiError,
+  DEFAULT_GEMINI_MODEL,
+} from '@/lib/ai/gemini-errors'
 import { guardRepositoryAccess } from '@/lib/github/require-repo-access'
 import { NextRequest, NextResponse } from 'next/server'
 
@@ -186,26 +190,40 @@ export async function POST(
       },
     }
 
-    // Record usage before calling Gemini
+    const systemPrompt = buildSystemPrompt(context)
+    const modelName = process.env.GEMINI_MODEL?.trim() || DEFAULT_GEMINI_MODEL
+    const genAI = new GoogleGenerativeAI(apiKey)
+    const model = genAI.getGenerativeModel({
+      model: modelName,
+      systemInstruction: systemPrompt,
+    })
+
+    const chat = model.startChat({ history: cleanHistory })
+    let reply: string
+    try {
+      const result = await chat.sendMessage(message)
+      reply = result.response.text()
+    } catch (providerError) {
+      const safe = classifyGeminiError(providerError)
+      console.error(`AI provider error (${safe.code}, status ${safe.status})`)
+      return NextResponse.json(
+        { error: safe.message, code: safe.code },
+        { status: safe.status }
+      )
+    }
+
+    // Only count successful requests toward the hourly rate limit
     await supabase.from('ai_usage_logs').insert({
       user_id: user.id,
       repository_id: id,
     })
 
-    const systemPrompt = buildSystemPrompt(context)
-    const genAI = new GoogleGenerativeAI(apiKey)
-    const model = genAI.getGenerativeModel({
-      model: process.env.GEMINI_MODEL || 'gemini-2.5-flash',
-      systemInstruction: systemPrompt,
-    })
-
-    const chat = model.startChat({ history: cleanHistory })
-    const result = await chat.sendMessage(message)
-    const reply = result.response.text()
-
     return NextResponse.json({ reply })
   } catch (error) {
-    console.error('AI request failed:', error)
-    return NextResponse.json({ error: 'AI request failed' }, { status: 500 })
+    console.error('AI route error:', error instanceof Error ? error.name : 'unknown')
+    return NextResponse.json(
+      { error: 'The AI assistant could not complete this request right now.' },
+      { status: 500 }
+    )
   }
 }

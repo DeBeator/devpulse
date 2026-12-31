@@ -1,3 +1,5 @@
+import type { ReportBranding } from '@/lib/branding/logo'
+
 export const MAX_RELEASES_SHOWN = 5
 export const MAX_DONE_TASKS_SHOWN = 12
 export const MAX_OPEN_ITEMS_SHOWN = 12
@@ -25,6 +27,7 @@ export interface MonthlyOpenItem {
   severity: 'critical' | 'high' | 'medium' | 'low'
   category: string
   summary: string
+  deferred?: boolean
 }
 
 export interface MonthlyRepoCounts {
@@ -64,6 +67,7 @@ export interface MonthlyClientReportSnapshot {
   periodMonth: string
   generatedAt: string
   expiresAt?: string
+  branding?: ReportBranding
   maintainerNote: string
   summary: {
     repositoryCount: number
@@ -91,6 +95,7 @@ export interface RepoMonthlySourceData {
     severity: 'critical' | 'high' | 'medium' | 'low'
     category: string
     title: string
+    deferred?: boolean
   }>
   doneTasksInPeriod: Array<{
     severity: 'critical' | 'high' | 'medium' | 'low'
@@ -328,6 +333,7 @@ export function buildMonthlyClientReportSnapshot(input: {
         severity: task.severity,
         category: task.category.replace('_', ' '),
         summary: task.title,
+        ...(task.deferred ? { deferred: true } : {}),
       })
     }
     const hiddenOpenTasks = Math.max(0, openTasksCount - shownOpenTasks.length)

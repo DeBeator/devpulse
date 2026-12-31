@@ -42,18 +42,24 @@ const mockServiceFrom = vi.fn((table: string) => {
   if (table === 'profiles') {
     return {
       select: vi.fn(() => ({
-        eq: vi.fn().mockResolvedValue({
-          data: [
-            {
-              id: 'user-1',
-              email: 'dev@example.com',
-              full_name: 'Dev User',
-              digest_unsubscribe_token: 'tok-123',
-            },
-          ],
-          error: null,
+        eq: vi.fn((col: string) => {
+          if (col === 'id') {
+            return { maybeSingle: mockMaybeSingle }
+          }
+          return Promise.resolve({
+            data: [
+              {
+                id: 'user-1',
+                email: 'dev@example.com',
+                full_name: 'Dev User',
+                digest_unsubscribe_token: 'tok-123',
+              },
+            ],
+            error: null,
+          })
         }),
       })),
+      update: mockUpdate,
     }
   }
   if (table === 'repositories') {
@@ -100,8 +106,23 @@ const mockServiceFrom = vi.fn((table: string) => {
     return {
       select: vi.fn(() => ({
         in: vi.fn(() => ({
-          eq: vi.fn().mockResolvedValue({
-            data: [{ repository_id: 'repo-1', severity: 'medium', title: 'Review PR #4' }],
+          in: vi.fn().mockResolvedValue({
+            data: [
+              {
+                repository_id: 'repo-1',
+                severity: 'medium',
+                title: 'Review PR #4',
+                status: 'open',
+                snoozed_until: null,
+              },
+              {
+                repository_id: 'repo-1',
+                severity: 'low',
+                title: 'Triage issue #9',
+                status: 'snoozed',
+                snoozed_until: '2099-01-01T00:00:00.000Z',
+              },
+            ],
             error: null,
           }),
         })),

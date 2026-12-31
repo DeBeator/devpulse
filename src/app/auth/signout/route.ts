@@ -1,5 +1,5 @@
 import { createClient } from '@/lib/supabase/server'
-import { GITHUB_USER_TOKEN_COOKIE } from '@/lib/github/user-installations'
+import { clearGitHubTokenCookies } from '@/lib/github/token-cookie'
 import { NextRequest, NextResponse } from 'next/server'
 
 export async function POST(request: NextRequest) {
@@ -8,6 +8,6 @@ export async function POST(request: NextRequest) {
   const response = NextResponse.redirect(new URL('/login', request.url), {
     status: 303,
   })
-  response.cookies.delete(GITHUB_USER_TOKEN_COOKIE)
+  clearGitHubTokenCookies(response)
   return response
 }

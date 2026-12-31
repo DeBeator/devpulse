@@ -1,7 +1,12 @@
 import type { NextRequest } from 'next/server'
 import type { InstallationRepoItem } from './app'
+import {
+  GITHUB_USER_REFRESH_COOKIE,
+  GITHUB_USER_TOKEN_COOKIE,
+  readGitHubAccessTokenFromCookies,
+} from './token-cookie'
 
-export const GITHUB_USER_TOKEN_COOKIE = 'devpulse_gh_user_token'
+export { GITHUB_USER_TOKEN_COOKIE, GITHUB_USER_REFRESH_COOKIE }
 
 export interface VerifiedUserInstallation {
   id: number
@@ -48,21 +53,20 @@ interface GitHubUserInstallationReposResponse {
 }
 
 /**
- * Retrieve the signed-in user's short-lived GitHub user-to-server token
- * from the Supabase session or the httpOnly cookie set during OAuth callback.
+ * Retrieve the signed-in user's short-lived GitHub user-to-server token.
+ * Always prefers the decrypted, user-bound access token cookie over a
+ * potentially stale Supabase `session.provider_token`.
  */
 export function getGitHubUserToken(
   request: NextRequest,
+  userId: string,
   sessionProviderToken?: string | null
 ): string | null {
-  if (sessionProviderToken && sessionProviderToken.trim()) {
-    return sessionProviderToken.trim()
-  }
-  const cookieToken = request.cookies.get(GITHUB_USER_TOKEN_COOKIE)?.value
-  if (cookieToken && cookieToken.trim()) {
-    return cookieToken.trim()
-  }
-  return null
+  return readGitHubAccessTokenFromCookies(
+    request.cookies,
+    userId,
+    sessionProviderToken
+  )
 }
 
 /**

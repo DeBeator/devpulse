@@ -6,6 +6,11 @@ import {
   listUserInstallations,
   listUserInstallationRepositories,
 } from '@/lib/github/user-installations'
+import {
+  setGitHubTokenCookies,
+  tryRefreshRequestGitHubToken,
+  type RefreshedGitHubTokens,
+} from '@/lib/github/token-cookie'
 import { enqueueJob } from '@/lib/jobs/queue'
 import { NextRequest, NextResponse } from 'next/server'
 
@@ -53,7 +58,13 @@ export async function POST(request: NextRequest) {
     const {
       data: { session },
     } = await supabase.auth.getSession()
-    const userToken = getGitHubUserToken(request, session?.provider_token)
+    let userToken = getGitHubUserToken(request, user.id, session?.provider_token)
+    let refreshedTokens: RefreshedGitHubTokens | null = null
+
+    if (!userToken) {
+      refreshedTokens = await tryRefreshRequestGitHubToken(request, user.id)
+      userToken = refreshedTokens?.accessToken ?? null
+    }
 
     if (!userToken) {
       return NextResponse.json(
@@ -65,7 +76,15 @@ export async function POST(request: NextRequest) {
       )
     }
 
-    const instList = await listUserInstallations(userToken)
+    let instList = await listUserInstallations(userToken)
+    if (!instList.ok && instList.expired && !refreshedTokens) {
+      refreshedTokens = await tryRefreshRequestGitHubToken(request, user.id)
+      if (refreshedTokens) {
+        userToken = refreshedTokens.accessToken
+        instList = await listUserInstallations(userToken)
+      }
+    }
+
     if (!instList.ok) {
       if (instList.expired) {
         return NextResponse.json(
@@ -229,7 +248,16 @@ export async function POST(request: NextRequest) {
       .eq('id', repository.id)
       .single()
 
-    return NextResponse.json({ repository: updatedRepo ?? repository })
+    const response = NextResponse.json({ repository: updatedRepo ?? repository })
+    if (refreshedTokens) {
+      setGitHubTokenCookies(response, user.id, {
+        accessToken: refreshedTokens.accessToken,
+        accessTtlSeconds: refreshedTokens.accessExpiresIn,
+        refreshToken: refreshedTokens.refreshToken,
+        refreshTtlSeconds: refreshedTokens.refreshExpiresIn,
+      })
+    }
+    return response
   } catch (error) {
     console.error('Failed to connect repository:', error)
     return NextResponse.json(

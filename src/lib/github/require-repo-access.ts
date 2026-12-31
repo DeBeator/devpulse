@@ -3,6 +3,7 @@ import { NextResponse } from 'next/server'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { createServiceClient } from '@/lib/supabase/service'
 import { getGitHubUserToken } from './user-installations'
+import { tryRefreshRequestGitHubToken } from './token-cookie'
 import { enforceUserRepoAccess, type RepoAccessRecord } from './repo-access'
 
 /**
@@ -16,18 +17,41 @@ export async function guardRepositoryAccess(
   repository: RepoAccessRecord,
   options?: { force?: boolean }
 ): Promise<NextResponse | null> {
-  const {
-    data: { session },
-  } = await supabase.auth.getSession()
-  const userToken = getGitHubUserToken(request, session?.provider_token)
+  const [userRes, sessionRes] = await Promise.all([
+    supabase.auth.getUser(),
+    supabase.auth.getSession(),
+  ])
+  const userId = userRes.data.user?.id
+  if (!userId) {
+    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+  }
+
+  let userToken = getGitHubUserToken(
+    request,
+    userId,
+    sessionRes.data.session?.provider_token
+  )
 
   const serviceClient = createServiceClient()
-  const check = await enforceUserRepoAccess(
+  let check = await enforceUserRepoAccess(
     serviceClient,
     repository,
     userToken,
     { force: options?.force }
   )
+
+  if (!check.allowed && check.reason === 'token_expired') {
+    const refreshed = await tryRefreshRequestGitHubToken(request, userId)
+    if (refreshed) {
+      userToken = refreshed.accessToken
+      check = await enforceUserRepoAccess(
+        serviceClient,
+        repository,
+        userToken,
+        { force: options?.force }
+      )
+    }
+  }
 
   if (!check.allowed) {
     if (check.reason === 'token_expired') {
