@@ -1,5 +1,7 @@
 import { createClient } from '@/lib/supabase/server'
+import { createServiceClient } from '@/lib/supabase/service'
 import { buildFixTasks, TASK_SEVERITY_ORDER, type TaskSeverity } from '@/lib/tasks/builder'
+import { isSnoozeExpired } from '@/lib/tasks/snooze'
 import { guardRepositoryAccess } from '@/lib/github/require-repo-access'
 import { NextRequest, NextResponse } from 'next/server'
 
@@ -42,7 +44,29 @@ export async function GET(
       return NextResponse.json({ error: error.message }, { status: 500 })
     }
 
-    const sorted = [...(tasks ?? [])].sort(
+    // Auto-reopen tasks whose snooze window has elapsed
+    const expiredIds = (tasks ?? [])
+      .filter((t) => isSnoozeExpired(t.status, t.snoozed_until))
+      .map((t) => t.id)
+
+    let normalizedTasks = tasks ?? []
+    if (expiredIds.length > 0) {
+      const serviceClient = createServiceClient()
+      await serviceClient
+        .from('fix_tasks')
+        .update({ status: 'open', snoozed_until: null, snooze_reason: null })
+        .in('id', expiredIds)
+        .eq('repository_id', id)
+
+      const expiredSet = new Set(expiredIds)
+      normalizedTasks = normalizedTasks.map((t) =>
+        expiredSet.has(t.id)
+          ? { ...t, status: 'open', snoozed_until: null, snooze_reason: null }
+          : t
+      )
+    }
+
+    const sorted = [...normalizedTasks].sort(
       (a, b) =>
         (TASK_SEVERITY_ORDER[a.severity as TaskSeverity] ?? 99) -
         (TASK_SEVERITY_ORDER[b.severity as TaskSeverity] ?? 99)
@@ -106,7 +130,7 @@ export async function POST(
           .eq('status', 'active'),
         supabase
           .from('fix_tasks')
-          .select('task_key, status')
+          .select('task_key, status, snoozed_until, snooze_reason')
           .eq('repository_id', id),
       ])
 
@@ -121,23 +145,34 @@ export async function POST(
     })
 
     const existingMap = new Map(
-      (existingRes.data ?? []).map((t) => [t.task_key, t.status])
+      (existingRes.data ?? []).map((t) => [t.task_key, t])
     )
 
     if (generated.length > 0) {
-      const { error: upsertErr } = await supabase.from('fix_tasks').upsert(
-        generated.map((t) => ({
-          repository_id: id,
-          task_key: t.task_key,
-          severity: t.severity,
-          category: t.category,
-          title: t.title,
-          reason: t.reason,
-          score_impact: t.score_impact,
-          target_url: t.target_url,
-          target_label: t.target_label,
-          status: existingMap.get(t.task_key) ?? 'open',
-        })),
+      const serviceClient = createServiceClient()
+      const { error: upsertErr } = await serviceClient.from('fix_tasks').upsert(
+        generated.map((t) => {
+          const prev = existingMap.get(t.task_key)
+          const expired =
+            prev && isSnoozeExpired(prev.status, prev.snoozed_until)
+          const nextStatus = expired ? 'open' : (prev?.status ?? 'open')
+          return {
+            repository_id: id,
+            task_key: t.task_key,
+            severity: t.severity,
+            category: t.category,
+            title: t.title,
+            reason: t.reason,
+            score_impact: t.score_impact,
+            target_url: t.target_url,
+            target_label: t.target_label,
+            status: nextStatus,
+            snoozed_until:
+              nextStatus === 'snoozed' ? (prev?.snoozed_until ?? null) : null,
+            snooze_reason:
+              nextStatus === 'snoozed' ? (prev?.snooze_reason ?? null) : null,
+          }
+        }),
         { onConflict: 'repository_id,task_key' }
       )
 

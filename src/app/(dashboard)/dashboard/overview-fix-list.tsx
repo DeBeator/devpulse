@@ -43,15 +43,74 @@ export default function OverviewFixList({
       }
       setTasks((prev) =>
         prev.map((item) =>
-          item.id === task.id ? { ...item, status } : item
+          item.id === task.id
+            ? { ...item, status, snoozed_until: null, snooze_reason: null }
+            : item
         )
       )
       setSelectedTask((prev) =>
-        prev && prev.id === task.id ? { ...prev, status } : prev
+        prev && prev.id === task.id
+          ? { ...prev, status, snoozed_until: null, snooze_reason: null }
+          : prev
       )
       router.refresh()
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to update task')
+    } finally {
+      setBusyKey(null)
+    }
+  }
+
+  async function snoozeTask(
+    task: DrawerTask,
+    snoozedUntil: string,
+    snoozeReason: string
+  ) {
+    if (!task.id || !task.repository_id) return
+    try {
+      setBusyKey(task.task_key)
+      setError(null)
+      const res = await fetch(
+        `/api/repositories/${task.repository_id}/tasks/${task.id}`,
+        {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            status: 'snoozed',
+            snoozed_until: snoozedUntil,
+            snooze_reason: snoozeReason,
+          }),
+        }
+      )
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) {
+        throw new Error(data.error ?? 'Failed to snooze task')
+      }
+      setTasks((prev) =>
+        prev.map((item) =>
+          item.id === task.id
+            ? {
+                ...item,
+                status: 'snoozed',
+                snoozed_until: data.task?.snoozed_until ?? snoozedUntil,
+                snooze_reason: data.task?.snooze_reason ?? snoozeReason,
+              }
+            : item
+        )
+      )
+      setSelectedTask((prev) =>
+        prev && prev.id === task.id
+          ? {
+              ...prev,
+              status: 'snoozed',
+              snoozed_until: data.task?.snoozed_until ?? snoozedUntil,
+              snooze_reason: data.task?.snooze_reason ?? snoozeReason,
+            }
+          : prev
+      )
+      router.refresh()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to snooze task')
     } finally {
       setBusyKey(null)
     }
@@ -94,6 +153,7 @@ export default function OverviewFixList({
         task={selectedTask}
         onClose={() => setSelectedTask(null)}
         onUpdateStatus={updateStatus}
+        onSnooze={snoozeTask}
         busy={Boolean(selectedTask && busyKey === selectedTask.task_key)}
       />
     </div>

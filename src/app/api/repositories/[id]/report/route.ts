@@ -83,7 +83,21 @@ export async function POST(
       expires_in_days?: number
       title?: string
     }
-    const days = Math.min(90, Math.max(1, Number(body.expires_in_days) || 14))
+    let defaultDays = 14
+    if (!body.expires_in_days) {
+      const { data: profile } = await supabase
+        .from('profiles')
+        .select('default_report_expiry_days')
+        .eq('id', user.id)
+        .maybeSingle()
+      if (profile?.default_report_expiry_days) {
+        defaultDays = profile.default_report_expiry_days
+      }
+    }
+    const days = Math.min(
+      90,
+      Math.max(1, Number(body.expires_in_days) || defaultDays)
+    )
     const expiresAt = new Date(Date.now() + days * 24 * 60 * 60 * 1000).toISOString()
     const token = randomBytes(32).toString('base64url')
 

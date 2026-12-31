@@ -147,9 +147,25 @@ export default async function PublicMonthlyClientReportPage({
     }
   }
 
+  let branding = rawSnapshot.branding
+  if (!branding) {
+    const { data: ownerProfile } = await supabase
+      .from('profiles')
+      .select('business_name, business_logo_data_url')
+      .eq('id', report.user_id)
+      .maybeSingle()
+    if (ownerProfile?.business_name || ownerProfile?.business_logo_data_url) {
+      branding = {
+        businessName: ownerProfile.business_name ?? null,
+        businessLogoDataUrl: ownerProfile.business_logo_data_url ?? null,
+      }
+    }
+  }
+
   const filteredSnapshot = filterSnapshotForActiveRepos(
     {
       ...rawSnapshot,
+      branding,
       expiresAt: report.expires_at ?? rawSnapshot.expiresAt,
     },
     activeRepoIds

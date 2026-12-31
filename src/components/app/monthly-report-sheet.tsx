@@ -24,8 +24,29 @@ export function MonthlyReportSheet({
   return (
     <article className="border border-border bg-card text-card-foreground">
       {/* Header (paper grain on header) */}
-      <div className="paper-grain px-5 py-5 border-b border-border flex flex-col sm:flex-row sm:items-baseline justify-between gap-4">
-        <div className="space-y-1">
+      <div className="paper-grain px-5 py-5 border-b border-border flex flex-col sm:flex-row sm:items-start justify-between gap-4">
+        <div className="space-y-1.5">
+          {(snapshot.branding?.businessLogoDataUrl || snapshot.branding?.businessName) && (
+            <div className="flex items-center gap-2.5 pb-1">
+              {snapshot.branding.businessLogoDataUrl && (
+                /* eslint-disable-next-line @next/next/no-img-element */
+                <img
+                  src={snapshot.branding.businessLogoDataUrl}
+                  alt={
+                    snapshot.branding.businessName
+                      ? `${snapshot.branding.businessName} logo`
+                      : 'Maintainer logo'
+                  }
+                  className="h-8 w-auto max-w-[140px] object-contain border border-border bg-background p-0.5"
+                />
+              )}
+              {snapshot.branding.businessName && (
+                <span className="text-xs font-medium text-foreground">
+                  {snapshot.branding.businessName}
+                </span>
+              )}
+            </div>
+          )}
           <div className="flex items-center gap-2 flex-wrap">
             <SectionMarker>
               {isDraft ? 'Draft preview' : 'Approved monthly snapshot'}

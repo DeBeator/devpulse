@@ -186,10 +186,25 @@ export default async function PublicClientReportPage({ params }: ReportPageProps
     score: s.overall,
   }))
 
+  const { data: ownerProfile } = await supabase
+    .from('profiles')
+    .select('business_name, business_logo_data_url')
+    .eq('id', repoRes.data.user_id)
+    .maybeSingle()
+
+  const branding =
+    ownerProfile?.business_name || ownerProfile?.business_logo_data_url
+      ? {
+          businessName: ownerProfile.business_name ?? null,
+          businessLogoDataUrl: ownerProfile.business_logo_data_url ?? null,
+        }
+      : undefined
+
   const reportData: ClientReportData = {
     repositoryName: repoRes.data.full_name,
     generatedAt: reportLink.created_at,
     expiresAt: reportLink.expires_at,
+    branding,
     overallScore: latest?.overall ?? 0,
     previousScore: previous?.overall ?? null,
     categories: [

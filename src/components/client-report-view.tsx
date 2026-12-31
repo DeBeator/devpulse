@@ -34,8 +34,29 @@ export default function ClientReportView({
   return (
     <div className="border border-border bg-card text-card-foreground">
       {/* Header */}
-      <div className="paper-grain px-5 py-4 border-b border-border flex items-baseline justify-between gap-4 flex-wrap">
-        <div>
+      <div className="paper-grain px-5 py-4 border-b border-border flex items-start justify-between gap-4 flex-wrap">
+        <div className="space-y-1.5 min-w-0">
+          {(report.branding?.businessLogoDataUrl || report.branding?.businessName) && (
+            <div className="flex items-center gap-2.5 pb-1">
+              {report.branding.businessLogoDataUrl && (
+                /* eslint-disable-next-line @next/next/no-img-element */
+                <img
+                  src={report.branding.businessLogoDataUrl}
+                  alt={
+                    report.branding.businessName
+                      ? `${report.branding.businessName} logo`
+                      : 'Maintainer logo'
+                  }
+                  className="h-7 w-auto max-w-[120px] object-contain border border-border bg-background p-0.5"
+                />
+              )}
+              {report.branding.businessName && (
+                <span className="text-xs font-medium text-foreground">
+                  {report.branding.businessName}
+                </span>
+              )}
+            </div>
+          )}
           <p className="text-[11px] font-mono text-muted-foreground">
             {isSample ? 'Sample maintenance report' : 'Repository maintenance report'}
           </p>

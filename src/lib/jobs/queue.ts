@@ -9,6 +9,11 @@ import {
   syncContributors,
 } from '@/lib/github/sync'
 import { scanRepository } from '@/lib/security/scanner'
+import {
+  createCriticalFindingAlerts,
+  findingFingerprint,
+  type InsertedFindingForAlert,
+} from '@/lib/alerts/critical-findings'
 
 export type JobType = 'sync' | 'scan'
 
@@ -113,7 +118,7 @@ async function executeJobStep(
 ): Promise<{ done: boolean; nextCursor?: Record<string, unknown> }> {
   const { data: repository, error: repoErr } = await supabase
     .from('repositories')
-    .select('id, full_name, installation_id, last_synced_at')
+    .select('id, user_id, full_name, installation_id, last_synced_at')
     .eq('id', job.repository_id)
     .maybeSingle()
 
@@ -171,6 +176,16 @@ async function executeJobStep(
     }
 
     try {
+      const { data: prevOpenFindings } = await supabase
+        .from('security_findings')
+        .select('file_path, line_number, secret_type')
+        .eq('repository_id', repository.id)
+        .eq('status', 'open')
+
+      const previouslyOpenFingerprints = new Set(
+        (prevOpenFindings ?? []).map((f) => findingFingerprint(f))
+      )
+
       const result = await scanRepository(octokit, owner, repo, 'quick')
 
       if (!result.is_partial) {
@@ -186,7 +201,7 @@ async function executeJobStep(
       }
 
       if (result.findings.length > 0) {
-        const { error: insertErr } = await supabase
+        const { data: insertedFindings, error: insertErr } = await supabase
           .from('security_findings')
           .insert(
             result.findings.map((f) => ({
@@ -199,7 +214,18 @@ async function executeJobStep(
               status: 'open',
             }))
           )
+          .select('id, file_path, line_number, secret_type, severity')
         if (insertErr) throw new Error(insertErr.message)
+
+        if (repository.user_id && insertedFindings && insertedFindings.length > 0) {
+          await createCriticalFindingAlerts(supabase, {
+            userId: repository.user_id,
+            repositoryId: repository.id,
+            repoFullName: repository.full_name,
+            insertedFindings: insertedFindings as InsertedFindingForAlert[],
+            previouslyOpenFingerprints,
+          })
+        }
       }
 
       const { error: updateErr } = await supabase

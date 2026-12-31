@@ -1,3 +1,5 @@
+import type { ReportBranding } from '@/lib/branding/logo'
+
 export const MAX_RELEASES_SHOWN = 5
 export const MAX_DONE_TASKS_SHOWN = 12
 export const MAX_OPEN_ITEMS_SHOWN = 12
@@ -64,6 +66,7 @@ export interface MonthlyClientReportSnapshot {
   periodMonth: string
   generatedAt: string
   expiresAt?: string
+  branding?: ReportBranding
   maintainerNote: string
   summary: {
     repositoryCount: number

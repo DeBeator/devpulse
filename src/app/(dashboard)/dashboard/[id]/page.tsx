@@ -237,7 +237,7 @@ export default async function RepositoryDetailPage({ params, searchParams }: Pro
     }
   }
 
-  const [healthRes, insightsRes, scansRes, findingsRes, tasksRes, reportsRes] = await Promise.all([
+  const [healthRes, insightsRes, scansRes, findingsRes, tasksRes, reportsRes, profileRes] = await Promise.all([
     supabase
       .from('health_scores')
       .select('*')
@@ -271,6 +271,11 @@ export default async function RepositoryDetailPage({ params, searchParams }: Pro
       .eq('repository_id', id)
       .is('revoked_at', null)
       .order('created_at', { ascending: false }),
+    supabase
+      .from('profiles')
+      .select('default_report_expiry_days, business_name, business_logo_data_url')
+      .eq('id', user.id)
+      .maybeSingle(),
   ])
 
   const healthScores = healthRes.data ?? []
@@ -336,6 +341,15 @@ export default async function RepositoryDetailPage({ params, searchParams }: Pro
     score: s.overall,
   }))
 
+  const defaultExpiryDays = profileRes.data?.default_report_expiry_days ?? 14
+  const reportBranding =
+    profileRes.data?.business_name || profileRes.data?.business_logo_data_url
+      ? {
+          businessName: profileRes.data?.business_name ?? null,
+          businessLogoDataUrl: profileRes.data?.business_logo_data_url ?? null,
+        }
+      : undefined
+
   const previewReport: ClientReportData = {
     repositoryName: repository.full_name,
     generatedAt:
@@ -344,6 +358,7 @@ export default async function RepositoryDetailPage({ params, searchParams }: Pro
       repository.last_synced_at ??
       repository.created_at,
     expiresAt: initialReports[0]?.expires_at,
+    branding: reportBranding,
     overallScore: healthScore?.overall ?? 0,
     previousScore,
     categories: [
@@ -608,6 +623,7 @@ export default async function RepositoryDetailPage({ params, searchParams }: Pro
                 repositoryId={id}
                 initialReports={initialReports}
                 previewReport={previewReport}
+                defaultExpiryDays={defaultExpiryDays}
               />
             </section>
           ),
