@@ -1,5 +1,6 @@
 import { createServerClient } from '@supabase/ssr'
 import { NextRequest, NextResponse } from 'next/server'
+import { sanitizeRedirectPath } from '@/lib/auth/redirect'
 
 export async function proxy(request: NextRequest) {
   let supabaseResponse = NextResponse.next({ request })
@@ -38,12 +39,17 @@ export async function proxy(request: NextRequest) {
 
   if (isProtected && !user) {
     const loginUrl = new URL('/login', request.url)
-    loginUrl.searchParams.set('next', pathname)
+    const nextPath = `${pathname}${request.nextUrl.search}`
+    loginUrl.searchParams.set('next', nextPath)
     return NextResponse.redirect(loginUrl)
   }
 
   if (isLoginPage && user) {
-    return NextResponse.redirect(new URL('/dashboard', request.url))
+    const safeNext = sanitizeRedirectPath(
+      request.nextUrl.searchParams.get('next'),
+      '/dashboard'
+    )
+    return NextResponse.redirect(new URL(safeNext, request.url))
   }
 
   return supabaseResponse

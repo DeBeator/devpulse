@@ -9,6 +9,10 @@ import { SectionMarker } from '@/components/app/section-marker'
 import { ScoreNumeral } from '@/components/app/score-numeral'
 import { RepoRow } from '@/components/app/repo-row'
 import { EmptyState } from '@/components/app/empty-state'
+import {
+  FirstRunChecklist,
+  type ChecklistStep,
+} from '@/components/app/first-run-checklist'
 import { AppStatePanel, SyncStatusBadge } from '@/components/app/status-badge'
 import type { DrawerTask } from '@/components/app/evidence-drawer'
 import { TASK_SEVERITY_ORDER, type TaskSeverity } from '@/lib/tasks/builder'
@@ -18,18 +22,129 @@ export default async function DashboardPage() {
   const { data: { user } } = await supabase.auth.getUser()
   if (!user) redirect('/login')
 
-  const { data: repositories } = await supabase
-    .from('repositories')
-    .select('*')
-    .eq('user_id', user.id)
-    .eq('access_revoked', false)
-    .order('created_at', { ascending: false })
+  const [profileRes, installationsRes, reposRes] = await Promise.all([
+    supabase
+      .from('profiles')
+      .select('checklist_dismissed_at')
+      .eq('id', user.id)
+      .maybeSingle(),
+    supabase
+      .from('github_installations')
+      .select('id', { count: 'exact', head: true })
+      .eq('user_id', user.id),
+    supabase
+      .from('repositories')
+      .select('*')
+      .eq('user_id', user.id)
+      .eq('access_revoked', false)
+      .order('created_at', { ascending: false }),
+  ])
 
-  const repoIds = repositories?.map((r) => r.id) ?? []
+  const repositories = reposRes.data ?? []
+  const repoIds = repositories.map((r) => r.id)
+  const checklistDismissed = Boolean(profileRes.data?.checklist_dismissed_at)
+  const hasAppInstalled =
+    (installationsRes.count ?? 0) > 0 ||
+    repositories.some((r) => Boolean(r.installation_id))
 
-  if (!repositories || repositories.length === 0) {
+  const [healthRes, findingsRes, tasksRes, scansRes, repoReportsRes, monthlyReportsRes] =
+    await Promise.all([
+      repoIds.length > 0
+        ? supabase
+            .from('health_scores')
+            .select('*')
+            .in('repository_id', repoIds)
+            .order('calculated_at', { ascending: false })
+        : Promise.resolve({ data: [] }),
+      repoIds.length > 0
+        ? supabase
+            .from('security_findings')
+            .select('id, severity, repository_id')
+            .in('repository_id', repoIds)
+            .eq('status', 'open')
+        : Promise.resolve({ data: [] }),
+      repoIds.length > 0
+        ? supabase
+            .from('fix_tasks')
+            .select('*')
+            .in('repository_id', repoIds)
+            .eq('status', 'open')
+        : Promise.resolve({ data: [] }),
+      repoIds.length > 0
+        ? supabase
+            .from('security_scans')
+            .select('id', { count: 'exact', head: true })
+            .in('repository_id', repoIds)
+            .in('status', ['completed', 'partial'])
+        : Promise.resolve({ count: 0 }),
+      repoIds.length > 0
+        ? supabase
+            .from('client_reports')
+            .select('id', { count: 'exact', head: true })
+            .in('repository_id', repoIds)
+        : Promise.resolve({ count: 0 }),
+      supabase
+        .from('monthly_client_reports')
+        .select('id', { count: 'exact', head: true })
+        .eq('user_id', user.id)
+        .eq('status', 'approved'),
+    ])
+
+  const firstRepoId = repositories[0]?.id
+  const hasSyncedRepo = repositories.some(
+    (r) => r.sync_status === 'synced' || Boolean(r.last_synced_at)
+  )
+  const hasScan = (scansRes.count ?? 0) > 0
+  const hasReport =
+    (repoReportsRes.count ?? 0) > 0 || (monthlyReportsRes.count ?? 0) > 0
+
+  const checklistSteps: ChecklistStep[] = [
+    {
+      id: 'install-app',
+      label: 'Install the read-only GitHub App',
+      detail: 'Grant read-only access to the client repositories you maintain.',
+      completed: hasAppInstalled,
+      href: '/repositories',
+      actionLabel: 'Install App',
+    },
+    {
+      id: 'connect-repo',
+      label: 'Connect a repository',
+      detail: 'Pick a repository from your installation to start monitoring.',
+      completed: repositories.length > 0,
+      href: '/repositories',
+      actionLabel: 'Connect repo',
+    },
+    {
+      id: 'sync-repo',
+      label: 'Complete a repository sync',
+      detail: 'Sync commits, pull request reviews, issues, releases, and README status.',
+      completed: hasSyncedRepo,
+      href: firstRepoId ? `/dashboard/${firstRepoId}` : '/repositories',
+      actionLabel: 'Sync repo',
+    },
+    {
+      id: 'scan-repo',
+      label: 'Run a Vaultless secret scan',
+      detail: 'Scan repository files in memory without storing source lines.',
+      completed: hasScan,
+      href: firstRepoId ? `/dashboard/${firstRepoId}?tab=security` : '/repositories',
+      actionLabel: 'Run scan',
+    },
+    {
+      id: 'create-report',
+      label: 'Create a shareable client report',
+      detail: 'Generate a redacted repo link or approve a monthly client report.',
+      completed: hasReport,
+      href: firstRepoId ? `/dashboard/${firstRepoId}?tab=report` : '/dashboard/clients',
+      actionLabel: 'Create report',
+    },
+  ]
+
+  if (repositories.length === 0) {
     return (
-      <div className="py-10 max-w-xl mx-auto">
+      <div className="space-y-8 max-w-3xl mx-auto">
+        {!checklistDismissed && <FirstRunChecklist steps={checklistSteps} />}
         <EmptyState
           icon={<GitBranch className="h-5 w-5 text-muted-foreground" aria-hidden="true" />}
           title="No repositories connected yet"
@@ -47,24 +162,6 @@ export default async function DashboardPage() {
       </div>
     )
   }
-
-  const [healthRes, findingsRes, tasksRes] = await Promise.all([
-    supabase
-      .from('health_scores')
-      .select('*')
-      .in('repository_id', repoIds)
-      .order('calculated_at', { ascending: false }),
-    supabase
-      .from('security_findings')
-      .select('id, severity, repository_id')
-      .in('repository_id', repoIds)
-      .eq('status', 'open'),
-    supabase
-      .from('fix_tasks')
-      .select('*')
-      .in('repository_id', repoIds)
-      .eq('status', 'open'),
-  ])
 
   const repoMap = new Map(repositories.map((r) => [r.id, r]))
 
@@ -122,7 +219,6 @@ export default async function DashboardPage() {
 
   return (
     <div className="space-y-8">
-      {/* Header (paper grain on header) */}
       <PageHeader
         marker="Weekly maintenance"
         title="Overview"
@@ -139,7 +235,7 @@ export default async function DashboardPage() {
           </Link>
         }
         banner={
-          (hasLegacyRepos || failedRepos.length > 0 || queuedOrSyncingCount > 0) ? (
+          hasLegacyRepos || failedRepos.length > 0 || queuedOrSyncingCount > 0 ? (
             <>
               {hasLegacyRepos && (
                 <AppStatePanel
@@ -198,6 +294,9 @@ export default async function DashboardPage() {
           ) : undefined
         }
       />
+
+      {/* First-run checklist (real data, dismissible) */}
+      {!checklistDismissed && <FirstRunChecklist steps={checklistSteps} />}
 
       {/* Thin-ruled summary metrics strip */}
       <section aria-label="Workspace summary">
@@ -259,7 +358,7 @@ export default async function DashboardPage() {
         </div>
       </section>
 
-      {/* 1. Lead with ranked fixes across all repos (opens EvidenceDrawer on click) */}
+      {/* 1. Lead with ranked fixes across all repos */}
       <section aria-labelledby="ranked-fixes-heading" className="space-y-3">
         <div className="flex items-baseline justify-between gap-4 flex-wrap">
           <div className="space-y-1.5">

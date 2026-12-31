@@ -1,10 +1,26 @@
 'use client'
 
-import { useEffect, useState, type ReactNode } from 'react'
+import {
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type FocusEvent,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type ReactNode,
+} from 'react'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import { AnimatePresence, motion, MotionConfig } from 'framer-motion'
-import { ChevronRight, LogOut, Menu, X } from 'lucide-react'
+import {
+  ChevronRight,
+  ChevronsUpDown,
+  ExternalLink,
+  LogOut,
+  Menu,
+  Settings,
+  X,
+} from 'lucide-react'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import ThemeToggle from '@/components/theme-toggle'
 import ScrollToTop from '@/components/scroll-to-top'
@@ -15,11 +31,272 @@ interface AppShellProps {
   userLabel: string
   initials: string
   avatarUrl?: string
+  githubAccessUrl: string
   children: ReactNode
+}
+
+interface AccountMenuProps {
+  userLabel: string
+  initials: string
+  avatarUrl?: string
+  githubAccessUrl: string
+  variant: 'sidebar' | 'header'
+  onNavigate?: () => void
+}
+
+function AccountMenu({
+  userLabel,
+  initials,
+  avatarUrl,
+  githubAccessUrl,
+  variant,
+  onNavigate,
+}: AccountMenuProps) {
+  const [open, setOpen] = useState(false)
+  const menuId = useId()
+  const containerRef = useRef<HTMLDivElement>(null)
+  const triggerRef = useRef<HTMLButtonElement>(null)
+  const menuRef = useRef<HTMLDivElement>(null)
+  const pendingFocusRef = useRef<'first' | 'last' | null>(null)
+
+  function getMenuItems(): HTMLElement[] {
+    if (!menuRef.current) return []
+    return Array.from(
+      menuRef.current.querySelectorAll<HTMLElement>('[role="menuitem"]')
+    )
+  }
+
+  useEffect(() => {
+    if (!open) return
+
+    if (pendingFocusRef.current) {
+      const items = getMenuItems()
+      if (items.length > 0) {
+        const target =
+          pendingFocusRef.current === 'last' ? items[items.length - 1] : items[0]
+        target.focus()
+      }
+      pendingFocusRef.current = null
+    }
+
+    function onPointerDown(e: PointerEvent) {
+      if (
+        containerRef.current &&
+        !containerRef.current.contains(e.target as Node)
+      ) {
+        setOpen(false)
+      }
+    }
+
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.key === 'Escape') {
+        e.preventDefault()
+        e.stopPropagation()
+        setOpen(false)
+        triggerRef.current?.focus()
+      }
+    }
+
+    document.addEventListener('pointerdown', onPointerDown)
+    window.addEventListener('keydown', onKeyDown, true)
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown)
+      window.removeEventListener('keydown', onKeyDown, true)
+    }
+  }, [open])
+
+  function handleTriggerKeyDown(e: ReactKeyboardEvent<HTMLButtonElement>) {
+    if (e.key === 'ArrowDown' || (e.key === 'ArrowUp' && variant === 'header')) {
+      e.preventDefault()
+      pendingFocusRef.current = e.key === 'ArrowUp' ? 'last' : 'first'
+      setOpen(true)
+    } else if (e.key === 'ArrowUp' && variant === 'sidebar') {
+      e.preventDefault()
+      pendingFocusRef.current = 'last'
+      setOpen(true)
+    } else if (e.key === 'Enter' || e.key === ' ') {
+      if (!open) {
+        pendingFocusRef.current = 'first'
+      }
+    }
+  }
+
+  function handleMenuKeyDown(e: ReactKeyboardEvent<HTMLDivElement>) {
+    const items = getMenuItems()
+    if (items.length === 0) return
+
+    const currentIndex = items.findIndex((el) => el === document.activeElement)
+
+    if (e.key === 'ArrowDown') {
+      e.preventDefault()
+      const next = currentIndex >= 0 ? (currentIndex + 1) % items.length : 0
+      items[next]?.focus()
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault()
+      const prev =
+        currentIndex >= 0
+          ? (currentIndex - 1 + items.length) % items.length
+          : items.length - 1
+      items[prev]?.focus()
+    } else if (e.key === 'Home') {
+      e.preventDefault()
+      items[0]?.focus()
+    } else if (e.key === 'End') {
+      e.preventDefault()
+      items[items.length - 1]?.focus()
+    }
+  }
+
+  function handleContainerBlur(e: FocusEvent<HTMLDivElement>) {
+    if (
+      open &&
+      e.relatedTarget &&
+      containerRef.current &&
+      !containerRef.current.contains(e.relatedTarget as Node)
+    ) {
+      setOpen(false)
+    }
+  }
+
+  const itemClass =
+    'w-full min-h-[44px] flex items-center justify-between gap-2.5 px-3 py-2 text-xs font-medium text-popover-foreground hover:bg-accent/80 focus-visible:bg-accent/80 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring transition-colors text-left'
+
+  return (
+    <div
+      ref={containerRef}
+      onBlur={handleContainerBlur}
+      className={variant === 'sidebar' ? 'relative w-full' : 'relative'}
+    >
+      {variant === 'sidebar' ? (
+        <button
+          ref={triggerRef}
+          type="button"
+          aria-haspopup="menu"
+          aria-expanded={open}
+          aria-controls={menuId}
+          onClick={() => setOpen((v) => !v)}
+          onKeyDown={handleTriggerKeyDown}
+          className={`w-full min-h-[44px] flex items-center gap-2.5 px-2.5 py-2 text-left border transition-colors hover:bg-accent/70 hover:border-border focus-visible:bg-accent/70 focus-visible:border-border focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring ${
+            open
+              ? 'bg-accent/70 border-border text-foreground'
+              : 'border-transparent text-sidebar-foreground'
+          }`}
+        >
+          <Avatar className="h-7 w-7 shrink-0 border border-border rounded-none">
+            <AvatarImage src={avatarUrl} alt="" />
+            <AvatarFallback className="text-[11px] font-mono bg-accent text-foreground rounded-none">
+              {initials}
+            </AvatarFallback>
+          </Avatar>
+          <span className="text-xs font-medium text-foreground flex-1 truncate">
+            {userLabel}
+          </span>
+          <ChevronsUpDown
+            className="h-3.5 w-3.5 shrink-0 text-muted-foreground"
+            aria-hidden="true"
+          />
+        </button>
+      ) : (
+        <button
+          ref={triggerRef}
+          type="button"
+          aria-label={`Account menu (${userLabel})`}
+          aria-haspopup="menu"
+          aria-expanded={open}
+          aria-controls={menuId}
+          onClick={() => setOpen((v) => !v)}
+          onKeyDown={handleTriggerKeyDown}
+          className={`min-h-[44px] min-w-[44px] inline-flex items-center justify-center border transition-colors hover:bg-accent/70 hover:border-border focus-visible:bg-accent/70 focus-visible:border-border focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring ${
+            open ? 'bg-accent/70 border-border' : 'border-transparent'
+          }`}
+        >
+          <Avatar className="h-7 w-7 border border-border rounded-none">
+            <AvatarImage src={avatarUrl} alt="" />
+            <AvatarFallback className="text-[11px] font-mono bg-accent text-foreground rounded-none">
+              {initials}
+            </AvatarFallback>
+          </Avatar>
+        </button>
+      )}
+
+      {open && (
+        <div
+          ref={menuRef}
+          id={menuId}
+          role="menu"
+          aria-label="Account menu"
+          onKeyDown={handleMenuKeyDown}
+          className={`z-50 border border-border bg-popover text-popover-foreground shadow-sm ${
+            variant === 'sidebar'
+              ? 'absolute bottom-full left-0 right-0 mb-1.5'
+              : 'absolute top-full right-0 mt-1.5 w-60'
+          }`}
+        >
+          {variant === 'header' && (
+            <div className="px-3 py-2.5 border-b border-border">
+              <p className="text-xs font-medium text-foreground truncate">
+                {userLabel}
+              </p>
+            </div>
+          )}
+
+          <div className="py-1">
+            <Link
+              href="/dashboard/settings"
+              role="menuitem"
+              onClick={() => {
+                setOpen(false)
+                onNavigate?.()
+              }}
+              className={itemClass}
+            >
+              <span className="inline-flex items-center gap-2.5">
+                <Settings className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />
+                Account settings
+              </span>
+            </Link>
+
+            <a
+              href={githubAccessUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              role="menuitem"
+              onClick={() => setOpen(false)}
+              className={itemClass}
+            >
+              <span className="inline-flex items-center gap-2.5">
+                <ExternalLink className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />
+                GitHub access
+              </span>
+              <span className="sr-only">(opens in new tab)</span>
+            </a>
+
+            <div className="my-1 border-t border-border" role="separator" />
+
+            <form action="/auth/signout" method="POST">
+              <button type="submit" role="menuitem" className={itemClass}>
+                <span className="inline-flex items-center gap-2.5">
+                  <LogOut className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />
+                  Sign out
+                </span>
+              </button>
+            </form>
+          </div>
+        </div>
+      )}
+    </div>
+  )
 }
 
 function getHeaderBreadcrumb(pathname: string): Array<{ label: string; href?: string }> {
   if (pathname === '/dashboard') return [{ label: 'Overview' }]
+  if (pathname === '/dashboard/clients') return [{ label: 'Clients' }]
+  if (pathname.startsWith('/dashboard/clients/')) {
+    return [
+      { label: 'Clients', href: '/dashboard/clients' },
+      { label: 'Client' },
+    ]
+  }
   if (pathname === '/repositories') return [{ label: 'Repositories' }]
   if (pathname === '/dashboard/analytics') return [{ label: 'Analytics' }]
   if (pathname === '/dashboard/security') return [{ label: 'Security' }]
@@ -49,6 +326,7 @@ export default function AppShell({
   userLabel,
   initials,
   avatarUrl,
+  githubAccessUrl,
   children,
 }: AppShellProps) {
   const pathname = usePathname()
@@ -63,31 +341,6 @@ export default function AppShell({
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [mobileOpen])
-
-  const accountFooter = (
-    <div className="p-3.5 border-t border-sidebar-border space-y-3">
-      <div className="flex items-center gap-2.5 min-w-0">
-        <Avatar className="h-7 w-7 shrink-0 border border-border rounded-none">
-          <AvatarImage src={avatarUrl} alt="" />
-          <AvatarFallback className="text-[11px] font-mono bg-accent text-foreground rounded-none">
-            {initials}
-          </AvatarFallback>
-        </Avatar>
-        <span className="text-xs text-muted-foreground flex-1 truncate">
-          {userLabel}
-        </span>
-      </div>
-      <form action="/auth/signout" method="POST">
-        <button
-          type="submit"
-          className="w-full min-h-[44px] inline-flex items-center justify-center gap-2 px-3 py-2 text-xs font-medium border border-border bg-card text-foreground hover:bg-accent/70 transition-colors"
-        >
-          <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
-          Sign out
-        </button>
-      </form>
-    </div>
-  )
 
   return (
     <MotionConfig reducedMotion="user">
@@ -106,7 +359,15 @@ export default function AppShell({
             </Link>
           </div>
           <DashboardNav />
-          {accountFooter}
+          <div className="p-2.5 border-t border-sidebar-border">
+            <AccountMenu
+              userLabel={userLabel}
+              initials={initials}
+              avatarUrl={avatarUrl}
+              githubAccessUrl={githubAccessUrl}
+              variant="sidebar"
+            />
+          </div>
         </aside>
 
         {/* Mobile Collapsible Drawer */}
@@ -153,7 +414,16 @@ export default function AppShell({
                   </button>
                 </div>
                 <DashboardNav onNavigate={() => setMobileOpen(false)} />
-                {accountFooter}
+                <div className="p-2.5 border-t border-sidebar-border">
+                  <AccountMenu
+                    userLabel={userLabel}
+                    initials={initials}
+                    avatarUrl={avatarUrl}
+                    githubAccessUrl={githubAccessUrl}
+                    variant="sidebar"
+                    onNavigate={() => setMobileOpen(false)}
+                  />
+                </div>
               </motion.aside>
             </div>
           )}
@@ -204,15 +474,13 @@ export default function AppShell({
 
             <div className="flex items-center gap-1.5 shrink-0">
               <ThemeToggle />
-              <form action="/auth/signout" method="POST" className="hidden sm:block">
-                <button
-                  type="submit"
-                  className="inline-flex items-center gap-1.5 min-h-[44px] px-3 text-xs font-medium text-muted-foreground hover:text-foreground border border-transparent hover:border-border transition-colors"
-                >
-                  <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
-                  Sign out
-                </button>
-              </form>
+              <AccountMenu
+                userLabel={userLabel}
+                initials={initials}
+                avatarUrl={avatarUrl}
+                githubAccessUrl={githubAccessUrl}
+                variant="header"
+              />
             </div>
           </header>
 

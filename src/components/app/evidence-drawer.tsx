@@ -2,6 +2,7 @@
 
 import { useEffect } from 'react'
 import Link from 'next/link'
+import { usePathname, useSearchParams } from 'next/navigation'
 import { AnimatePresence, motion } from 'framer-motion'
 import { Check, ExternalLink, RotateCcw, X } from 'lucide-react'
 import type { FixTaskItem } from '@/lib/tasks/builder'
@@ -29,6 +30,15 @@ export function EvidenceDrawer({
   onUpdateStatus,
   busy = false,
 }: EvidenceDrawerProps) {
+  const pathname = usePathname()
+  const searchParams = useSearchParams()
+  const currentTab = searchParams.get('tab')
+  const isAlreadyOnRepoFixList = Boolean(
+    task?.repository_id &&
+      pathname === `/dashboard/${task.repository_id}` &&
+      (!currentTab || currentTab === 'fix-list')
+  )
+
   useEffect(() => {
     if (!task) return
     function onKeyDown(e: KeyboardEvent) {
@@ -143,7 +153,7 @@ export function EvidenceDrawer({
                 </dl>
               </section>
 
-              {task.repository_id && (
+              {task.repository_id && !isAlreadyOnRepoFixList && (
                 <div className="pt-1">
                   <Link
                     href={`/dashboard/${task.repository_id}?tab=fix-list`}

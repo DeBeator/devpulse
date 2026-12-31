@@ -1,5 +1,6 @@
 import { randomBytes } from 'crypto'
 import { createClient } from '@/lib/supabase/server'
+import { isEmailDigestEnabled } from '@/lib/email/digest-flag'
 import { NextRequest, NextResponse } from 'next/server'
 
 export async function GET() {
@@ -18,6 +19,7 @@ export async function GET() {
     .maybeSingle()
 
   return NextResponse.json({
+    feature_enabled: isEmailDigestEnabled(),
     weekly_digest_enabled: Boolean(profile?.weekly_digest_enabled),
     email: profile?.email ?? user.email ?? '',
     email_configured: Boolean(process.env.RESEND_API_KEY),
@@ -35,6 +37,13 @@ export async function PATCH(request: NextRequest) {
 
   const body = (await request.json()) as { enabled?: boolean }
   const enabled = Boolean(body.enabled)
+
+  if (enabled && !isEmailDigestEnabled()) {
+    return NextResponse.json(
+      { error: 'Weekly email digest is not enabled yet.' },
+      { status: 403 }
+    )
+  }
 
   const { data: existing } = await supabase
     .from('profiles')

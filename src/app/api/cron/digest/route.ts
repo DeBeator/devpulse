@@ -1,6 +1,7 @@
 import { timingSafeEqual } from 'crypto'
 import { Resend } from 'resend'
 import { createServiceClient } from '@/lib/supabase/service'
+import { isEmailDigestEnabled } from '@/lib/email/digest-flag'
 import { getInstallationOctokit, isGitHubAppConfigured } from '@/lib/github/app'
 import {
   isRateLimitOrServerError,
@@ -25,6 +26,14 @@ export async function GET(request: Request) {
   }
   if (!verifySecret(request.headers.get('authorization'), secret)) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+  }
+
+  if (!isEmailDigestEnabled()) {
+    return NextResponse.json({
+      skipped: true,
+      sent: 0,
+      reason: 'ENABLE_EMAIL_DIGEST is not enabled',
+    })
   }
 
   const resendKey = process.env.RESEND_API_KEY

@@ -4,6 +4,7 @@ import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import {
   LayoutDashboard,
+  Briefcase,
   BarChart2,
   Shield,
   Lightbulb,
@@ -13,6 +14,7 @@ import {
 
 export const NAV_ITEMS = [
   { label: 'Overview', href: '/dashboard', icon: LayoutDashboard },
+  { label: 'Clients', href: '/dashboard/clients', icon: Briefcase },
   { label: 'Repositories', href: '/repositories', icon: GitBranch },
   { label: 'Analytics', href: '/dashboard/analytics', icon: BarChart2 },
   { label: 'Security', href: '/dashboard/security', icon: Shield },
