@@ -49,7 +49,10 @@ export default function PrivacyPage() {
             <SectionMarker>01 · Account &amp; preferences</SectionMarker>
             <h2 className="font-serif text-xl font-light">Account data</h2>
             <p className="text-muted-foreground">
-              When you sign in with GitHub via Supabase Auth, DevPulse stores your user ID, email address, display name, avatar URL, weekly email digest preference, first-run checklist dismissal timestamp, numeric GitHub user ID, and GitHub username. DevPulse does not store long-lived GitHub OAuth repository access tokens in the database; a short-lived HTTP-only session cookie is used only to verify which installations and repositories your GitHub user can access.
+              When you sign in with GitHub via Supabase Auth, DevPulse stores your user ID, email address, display name, avatar URL, weekly email digest preference, default client report link expiry, optional business name and uploaded logo (PNG, JPEG, or WebP up to 200KB), first-run checklist dismissal timestamp, numeric GitHub user ID, and GitHub username. DevPulse does not store GitHub OAuth access or refresh tokens in the database; they are kept only in encrypted, <code className="font-mono text-xs">HttpOnly</code> session cookies bound to your user ID and cleared on sign-out.
+            </p>
+            <p className="text-muted-foreground">
+              On your private Profile page, DevPulse also fetches your last 12 months of GitHub contribution activity (total contributions, commits, pull requests, reviews, issues, and daily counts) on demand via GitHub&apos;s GraphQL API using your user token. This activity is cached briefly in server memory (up to 5 minutes) for your account only, is never stored in the database, and is never included in client reports.
             </p>
           </section>
 
@@ -146,8 +149,8 @@ export default function PrivacyPage() {
             </h2>
             <p className="text-muted-foreground">
               Deleting a client removes the client and its monthly report drafts/links while keeping your connected repositories intact. Disconnecting a repository immediately deletes all synced metrics, scores, findings, fix tasks, and share links for that repository. Deleting your account in{' '}
-              <Link href="/dashboard/settings" className="underline text-foreground">
-                Settings
+              <Link href="/dashboard/profile" className="underline text-foreground">
+                Profile
               </Link>{' '}
               permanently deletes your profile, clients, repositories, reports, and all associated rows.
             </p>

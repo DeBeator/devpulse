@@ -1,6 +1,7 @@
 import type { Metadata } from 'next'
 import Link from 'next/link'
 import ThemeToggle from '@/components/theme-toggle'
+import { DevPulseLogoMark } from '@/components/landing/hero-illustrations'
 import DemoClient from './demo-client'
 
 export const metadata: Metadata = {
@@ -15,10 +16,16 @@ export default function DemoPage() {
       <header className="border-b border-border">
         <div className="max-w-6xl mx-auto px-6 h-14 flex items-center justify-between gap-4">
           <div className="flex items-center gap-4">
-            <Link href="/" className="font-semibold text-sm tracking-tight">
-              DevPulse
+            <Link
+              href="/"
+              className="inline-flex items-center gap-2 min-h-[44px] text-foreground group"
+            >
+              <DevPulseLogoMark className="h-4 w-4 transition-transform duration-300 group-hover:rotate-12" />
+              <span className="font-serif text-xl font-medium tracking-tight">
+                DevPulse
+              </span>
             </Link>
-            <span className="text-xs text-muted-foreground">Demo</span>
+            <span className="text-xs font-mono text-muted-foreground">Demo</span>
           </div>
           <div className="flex items-center gap-3">
             <ThemeToggle />

@@ -25,9 +25,22 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
   const sampleTasks = sample.tasks.slice(0, 3)
 
   return (
-    <div className="min-h-screen bg-background text-foreground flex flex-col">
+    <div className="relative min-h-screen bg-background text-foreground flex flex-col overflow-x-clip">
+      {/* Subtle blurred brand watermark behind page content */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none select-none absolute inset-0 z-0 overflow-hidden flex items-center justify-center"
+      >
+        <div className="inline-flex items-center gap-4 sm:gap-6 text-foreground opacity-[0.08] dark:opacity-[0.06] blur-[14px] whitespace-nowrap">
+          <DevPulseLogoMark className="h-[clamp(4.5rem,14vw,11rem)] w-[clamp(4.5rem,14vw,11rem)] shrink-0" />
+          <span className="font-serif font-medium tracking-tight leading-none text-[clamp(4.5rem,16vw,13rem)]">
+            DevPulse
+          </span>
+        </div>
+      </div>
+
       {/* Header (paper grain on header only) */}
-      <header className="paper-grain border-b border-border bg-card/80">
+      <header className="relative z-10 paper-grain border-b border-border bg-card/80">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
           <Link
             href="/"
@@ -52,7 +65,7 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
       </header>
 
       {/* Main Content: Form only on mobile, Form beside labelled sample on desktop */}
-      <main className="flex-1 flex items-center py-10 sm:py-14 px-4 sm:px-6">
+      <main className="relative z-10 flex-1 flex items-center py-10 sm:py-14 px-4 sm:px-6">
         <div className="w-full max-w-5xl mx-auto grid lg:grid-cols-12 gap-10 lg:gap-14 items-center">
           {/* Sign-in form column */}
           <div className="lg:col-span-5 w-full max-w-md mx-auto lg:mx-0 space-y-6">
