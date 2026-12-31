@@ -111,10 +111,10 @@ export function EvidenceDrawer({
 
           {/* Panel: bottom sheet on mobile (< sm), right slide-over on sm+ */}
           <motion.div
-            initial={{ opacity: 0, y: 24 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: 24 }}
-            transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+            initial={{ opacity: 0, x: 28, y: 12 }}
+            animate={{ opacity: 1, x: 0, y: 0 }}
+            exit={{ opacity: 0, x: 24, y: 12 }}
+            transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
             className="relative z-10 w-full sm:max-w-lg max-h-[86dvh] sm:max-h-none sm:h-full bg-card border-t sm:border-t-0 sm:border-l border-border flex flex-col overflow-hidden"
           >
             {/* Mobile drag handle visual cue */}

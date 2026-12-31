@@ -1,4 +1,7 @@
+'use client'
+
 import { getScoreMeta } from './status-badge'
+import { AnimatedNumber } from './motion'
 
 interface ScoreNumeralProps {
   score: number | null | undefined
@@ -28,7 +31,11 @@ export function ScoreNumeral({
       <span
         className={`font-serif font-light tabular-nums leading-none ${numeralSize} ${meta.textClass}`}
       >
-        {score !== null && score !== undefined ? score : '—'}
+        {score !== null && score !== undefined ? (
+          <AnimatedNumber value={score} />
+        ) : (
+          '—'
+        )}
       </span>
       {showDenominator && score !== null && score !== undefined && (
         <span className="text-xs font-mono text-muted-foreground">/ 100</span>

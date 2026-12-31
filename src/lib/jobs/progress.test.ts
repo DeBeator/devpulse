@@ -22,10 +22,14 @@ const mockProcessJobBatch = vi.fn(async () => ({
   failed: 0,
 }))
 
-vi.mock('@/lib/jobs/queue', () => ({
-  enqueueJob: (...args: unknown[]) => mockEnqueueJob(...(args as [])),
-  processJobBatch: (...args: unknown[]) => mockProcessJobBatch(...(args as [])),
-}))
+vi.mock('@/lib/jobs/queue', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/jobs/queue')>()
+  return {
+    ...actual,
+    enqueueJob: (...args: unknown[]) => mockEnqueueJob(...(args as [])),
+    processJobBatch: (...args: unknown[]) => mockProcessJobBatch(...(args as [])),
+  }
+})
 
 vi.mock('@/lib/github/app', () => ({
   isGitHubAppConfigured: () => true,

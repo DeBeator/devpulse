@@ -1,3 +1,5 @@
+'use client'
+
 import type { ReactNode } from 'react'
 import Link from 'next/link'
 import { ArrowRight, ShieldAlert } from 'lucide-react'
@@ -29,7 +31,7 @@ export function RepoRow({
   scoreFallback,
 }: RepoRowProps) {
   return (
-    <div className="px-4 py-3.5 grid grid-cols-1 md:grid-cols-12 gap-3 md:gap-4 items-start md:items-center hover:bg-accent/30 transition-colors">
+    <div className="group editorial-row px-4 py-3.5 grid grid-cols-1 md:grid-cols-12 gap-3 md:gap-4 items-start md:items-center hover:bg-accent/35">
       {/* Name & description */}
       <div className="md:col-span-4 min-w-0">
         <Link
@@ -92,7 +94,10 @@ export function RepoRow({
           aria-label={`Open ${fullName}`}
           className="min-h-[44px] min-w-[44px] -mr-2 inline-flex items-center justify-center text-foreground hover:text-status-info transition-colors shrink-0"
         >
-          <ArrowRight className="h-4 w-4" aria-hidden="true" />
+          <ArrowRight
+            className="h-4 w-4 transition-transform duration-200 group-hover:translate-x-1"
+            aria-hidden="true"
+          />
         </Link>
       </div>
     </div>

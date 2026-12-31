@@ -60,7 +60,12 @@ export async function POST(
         await processJobBatch(
           createServiceClient(),
           `after-sync-${randomUUID().slice(0, 8)}`,
-          { maxSteps: 4, maxDurationMs: 45_000 }
+          {
+            repositoryId: repository.id,
+            onlyRepository: true,
+            maxSteps: 8,
+            maxDurationMs: 45_000,
+          }
         )
       } catch (err) {
         console.error('Background sync after() failed:', err)

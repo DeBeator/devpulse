@@ -2,6 +2,7 @@
 
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
+import { motion } from 'framer-motion'
 import {
   LayoutDashboard,
   Briefcase,
@@ -11,6 +12,7 @@ import {
   User,
   GitBranch,
 } from 'lucide-react'
+import { APP_SPRING } from '@/components/app/motion'
 
 export const NAV_ITEMS = [
   { label: 'Overview', href: '/dashboard', icon: LayoutDashboard },
@@ -22,7 +24,13 @@ export const NAV_ITEMS = [
   { label: 'Profile', href: '/dashboard/profile', icon: User },
 ]
 
-export default function DashboardNav({ onNavigate }: { onNavigate?: () => void }) {
+export default function DashboardNav({
+  onNavigate,
+  layoutPrefix = 'desktop',
+}: {
+  onNavigate?: () => void
+  layoutPrefix?: string
+}) {
   const pathname = usePathname()
 
   return (
@@ -39,14 +47,35 @@ export default function DashboardNav({ onNavigate }: { onNavigate?: () => void }
             href={item.href}
             onClick={onNavigate}
             aria-current={active ? 'page' : undefined}
-            className={`relative flex items-center gap-3 min-h-[44px] px-3 py-2 text-sm transition-colors ${
+            className={`group relative flex items-center gap-3 min-h-[44px] px-3 py-2 text-sm transition-colors ${
               active
-                ? 'bg-sidebar-accent text-sidebar-foreground font-medium border-l-2 border-foreground pl-[10px]'
-                : 'text-muted-foreground hover:text-foreground hover:bg-sidebar-accent/60'
+                ? 'text-sidebar-foreground font-medium'
+                : 'text-muted-foreground hover:text-foreground hover:bg-sidebar-accent/50'
             }`}
           >
-            <item.icon className="h-4 w-4 shrink-0" aria-hidden="true" />
-            <span>{item.label}</span>
+            {active && (
+              <>
+                <motion.span
+                  layoutId={`${layoutPrefix}-nav-active-bg`}
+                  transition={APP_SPRING}
+                  aria-hidden="true"
+                  className="absolute inset-0 bg-sidebar-accent -z-0"
+                />
+                <motion.span
+                  layoutId={`${layoutPrefix}-nav-active-rail`}
+                  transition={APP_SPRING}
+                  aria-hidden="true"
+                  className="absolute left-0 top-1 bottom-1 w-[2px] bg-foreground z-10"
+                />
+              </>
+            )}
+            <item.icon
+              className={`relative z-10 h-4 w-4 shrink-0 transition-transform duration-200 ${
+                active ? '' : 'group-hover:translate-x-0.5'
+              }`}
+              aria-hidden="true"
+            />
+            <span className="relative z-10">{item.label}</span>
           </Link>
         )
       })}

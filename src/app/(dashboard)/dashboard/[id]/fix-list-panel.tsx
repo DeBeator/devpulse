@@ -1,6 +1,7 @@
 'use client'
 
 import { useState } from 'react'
+import { AnimatePresence } from 'framer-motion'
 import { AlertCircle, CheckCircle2, Clock, RefreshCw } from 'lucide-react'
 import { AppStatePanel } from '@/components/app/status-badge'
 import { SectionMarker } from '@/components/app/section-marker'
@@ -190,20 +191,22 @@ export default function FixListPanel({
           }
         />
       ) : (
-        <ul className="border-t border-b border-border divide-y divide-border bg-card">
-          {openTasks.map((task) => (
-            <TaskRow
-              key={task.id ?? task.task_key}
-              task={{
-                ...task,
-                repository_id: repositoryId,
-                repository_name: repoFullName,
-              }}
-              onInspect={setSelectedTask}
-              onUpdateStatus={updateStatus}
-              busy={busyKey === task.task_key}
-            />
-          ))}
+        <ul className="border-t border-b border-border divide-y divide-border bg-card overflow-hidden">
+          <AnimatePresence initial={false} mode="popLayout">
+            {openTasks.map((task) => (
+              <TaskRow
+                key={task.id ?? task.task_key}
+                task={{
+                  ...task,
+                  repository_id: repositoryId,
+                  repository_name: repoFullName,
+                }}
+                onInspect={setSelectedTask}
+                onUpdateStatus={updateStatus}
+                busy={busyKey === task.task_key}
+              />
+            ))}
+          </AnimatePresence>
         </ul>
       )}
 
