@@ -176,7 +176,10 @@ async function executeJobStep(
       if (!result.is_partial) {
         const { error: resolveErr } = await supabase
           .from('security_findings')
-          .update({ status: 'resolved' })
+          .update({
+            status: 'resolved',
+            resolved_at: new Date().toISOString(),
+          })
           .eq('repository_id', repository.id)
           .eq('status', 'open')
         if (resolveErr) throw new Error(resolveErr.message)

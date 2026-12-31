@@ -56,11 +56,33 @@ export default function PrivacyPage() {
           <section className="p-5 sm:p-6 space-y-2">
             <SectionMarker>02 · GitHub App &amp; synced metadata</SectionMarker>
             <h2 className="font-serif text-xl font-light">
-              Read-only GitHub App permissions
+              Read-only GitHub App permissions and stored repository data
             </h2>
             <p className="text-muted-foreground">
-              DevPulse uses a read-only GitHub App requesting Metadata, Contents, Pull requests, Issues, and Email addresses (all read-only). Short-lived installation tokens are minted on the server during syncs, scans, and access checks and are not persisted. For connected repositories, DevPulse stores repository metadata (name, description, default branch, README presence, installation ID, client assignment), commit summaries (SHA, headline, counts, timestamps), pull request and issue metadata (including review/approval counts and diff counts), release tags, contributor counts, health scores, insights, fix tasks, sync job logs, and webhook delivery IDs.
+              DevPulse uses a read-only GitHub App requesting Metadata, Contents, Pull requests, Issues, and Email addresses (all read-only). Short-lived installation tokens are minted on the server during syncs, scans, and access checks and are not persisted. For connected repositories, DevPulse stores:
             </p>
+            <ul className="list-disc pl-5 space-y-1 text-muted-foreground">
+              <li>
+                <strong className="text-foreground font-medium">Repositories &amp; installations:</strong>{' '}
+                GitHub repository ID, name, description, visibility, default branch, primary language, star/fork/open-issue counts, README presence, installation ID, sync status/errors, and client assignment.
+              </li>
+              <li>
+                <strong className="text-foreground font-medium">Commits:</strong>{' '}
+                commit SHA, commit messages, author names, author email addresses, line addition/deletion and changed-file counts, and commit timestamps.
+              </li>
+              <li>
+                <strong className="text-foreground font-medium">Pull requests &amp; issues:</strong>{' '}
+                GitHub ID, number, title, state, draft/merged status, author GitHub username, labels, review and review-comment counts, diff counts, and open/merge/close timestamps.
+              </li>
+              <li>
+                <strong className="text-foreground font-medium">Releases &amp; contributors:</strong>{' '}
+                release tag names, titles, prerelease/draft flags, publish timestamps, and contributor GitHub usernames, numeric GitHub IDs, avatar URLs, and contribution counts.
+              </li>
+              <li>
+                <strong className="text-foreground font-medium">Maintenance records:</strong>{' '}
+                health scores and score factors, active/resolved insights, weekly fix tasks and completion timestamps, sync job queue records, webhook delivery IDs, and AI assistant request timestamps for rate limiting.
+              </li>
+            </ul>
           </section>
 
           <section className="p-5 sm:p-6 space-y-2">

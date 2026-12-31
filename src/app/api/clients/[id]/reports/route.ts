@@ -23,12 +23,16 @@ export async function GET(
     }
 
     const serviceClient = createServiceClient()
-    const { data: client } = await serviceClient
+    const { data: client, error: clientError } = await serviceClient
       .from('clients')
       .select('id, name')
       .eq('id', clientId)
       .eq('user_id', user.id)
       .maybeSingle()
+
+    if (clientError) {
+      return NextResponse.json({ error: clientError.message }, { status: 500 })
+    }
 
     if (!client) {
       return NextResponse.json({ error: 'Client not found' }, { status: 404 })
@@ -36,7 +40,9 @@ export async function GET(
 
     const { data: reports, error } = await serviceClient
       .from('monthly_client_reports')
-      .select('id, period_month, status, maintainer_note, token, approved_at, expires_at, revoked_at, created_at, updated_at')
+      .select(
+        'id, period_month, status, maintainer_note, snapshot_json, token, approved_at, expires_at, revoked_at, created_at, updated_at'
+      )
       .eq('client_id', clientId)
       .eq('user_id', user.id)
       .order('created_at', { ascending: false })
@@ -66,7 +72,10 @@ export async function GET(
   } catch (error) {
     console.error('List client reports error:', error)
     return NextResponse.json(
-      { error: 'Failed to load client reports' },
+      {
+        error:
+          error instanceof Error ? error.message : 'Failed to load client reports',
+      },
       { status: 500 }
     )
   }
@@ -89,12 +98,16 @@ export async function POST(
     }
 
     const serviceClient = createServiceClient()
-    const { data: client } = await serviceClient
+    const { data: client, error: clientError } = await serviceClient
       .from('clients')
       .select('id, name')
       .eq('id', clientId)
       .eq('user_id', user.id)
       .maybeSingle()
+
+    if (clientError) {
+      return NextResponse.json({ error: clientError.message }, { status: 500 })
+    }
 
     if (!client) {
       return NextResponse.json({ error: 'Client not found' }, { status: 404 })
@@ -119,22 +132,7 @@ export async function POST(
         ? body.maintainer_note.trim().slice(0, MAX_NOTE_LENGTH)
         : ''
 
-    const { data: report, error } = await serviceClient
-      .from('monthly_client_reports')
-      .insert({
-        user_id: user.id,
-        client_id: clientId,
-        period_month: periodMonth,
-        status: 'draft',
-        maintainer_note: maintainerNote,
-      })
-      .select('id, period_month, status, maintainer_note, token, approved_at, expires_at, revoked_at, created_at, updated_at')
-      .single()
-
-    if (error) {
-      return NextResponse.json({ error: error.message }, { status: 500 })
-    }
-
+    // Compute and save the preview snapshot directly with the draft
     const preview = await loadClientMonthlySnapshot(serviceClient, {
       userId: user.id,
       clientId,
@@ -143,11 +141,33 @@ export async function POST(
       maintainerNote,
     })
 
+    const { data: report, error } = await serviceClient
+      .from('monthly_client_reports')
+      .insert({
+        user_id: user.id,
+        client_id: clientId,
+        period_month: periodMonth,
+        status: 'draft',
+        maintainer_note: maintainerNote,
+        snapshot_json: preview,
+      })
+      .select(
+        'id, period_month, status, maintainer_note, snapshot_json, token, approved_at, expires_at, revoked_at, created_at, updated_at'
+      )
+      .single()
+
+    if (error) {
+      return NextResponse.json({ error: error.message }, { status: 500 })
+    }
+
     return NextResponse.json({ report, preview }, { status: 201 })
   } catch (error) {
     console.error('Create draft client report error:', error)
     return NextResponse.json(
-      { error: 'Failed to create draft report' },
+      {
+        error:
+          error instanceof Error ? error.message : 'Failed to create draft report',
+      },
       { status: 500 }
     )
   }

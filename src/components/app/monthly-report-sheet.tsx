@@ -57,7 +57,7 @@ export function MonthlyReportSheet({
       )}
 
       {/* Aggregate summary strip */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 border-b border-border divide-y lg:divide-y-0 lg:divide-x divide-border">
+      <div className="grid grid-cols-2 lg:grid-cols-5 border-b border-border divide-y lg:divide-y-0 lg:divide-x divide-border">
         <div className="p-4 sm:p-5 space-y-1">
           <p className="text-[11px] font-mono text-muted-foreground">
             Average score
@@ -69,30 +69,50 @@ export function MonthlyReportSheet({
           />
           <p className="text-xs font-mono text-muted-foreground">
             {snapshot.summary.averageChangeLabel}
+            {snapshot.summary.comparableRepoCount > 0 &&
+              snapshot.summary.comparableRepoCount < snapshot.summary.repositoryCount && (
+                <span>
+                  {' '}
+                  ({snapshot.summary.comparableRepoCount} of{' '}
+                  {snapshot.summary.repositoryCount} repos with prior data)
+                </span>
+              )}
           </p>
         </div>
 
         <div className="p-4 sm:p-5 space-y-1">
           <p className="text-[11px] font-mono text-muted-foreground">
-            Confirmed by sync / scan
+            Confirmed fixes
           </p>
           <p className="font-serif text-3xl font-light tabular-nums text-status-good">
             {snapshot.summary.confirmedFixCount}
           </p>
           <p className="text-xs text-muted-foreground">
-            Verified via GitHub or Vaultless
+            Verified by completed scan
           </p>
         </div>
 
         <div className="p-4 sm:p-5 space-y-1">
           <p className="text-[11px] font-mono text-muted-foreground">
-            Marked done by maintainer
+            Work completed
+          </p>
+          <p className="font-serif text-3xl font-light tabular-nums text-status-info">
+            {snapshot.summary.workCompletedCount ?? 0}
+          </p>
+          <p className="text-xs text-muted-foreground">
+            Merged PRs, issues, releases
+          </p>
+        </div>
+
+        <div className="p-4 sm:p-5 space-y-1">
+          <p className="text-[11px] font-mono text-muted-foreground">
+            Marked done
           </p>
           <p className="font-serif text-3xl font-light tabular-nums text-foreground">
             {snapshot.summary.markedDoneCount}
           </p>
           <p className="text-xs text-muted-foreground">
-            Self-reported task updates
+            Marked done by maintainer
           </p>
         </div>
 
@@ -117,105 +137,133 @@ export function MonthlyReportSheet({
         </div>
       ) : (
         <div className="divide-y divide-border">
-          {snapshot.repositories.map((repo) => (
-            <section key={repo.repositoryId} className="px-5 py-5 space-y-4">
-              <div className="flex flex-col sm:flex-row sm:items-baseline justify-between gap-2 pb-3 border-b border-border/70">
-                <div>
-                  <h4 className="font-mono text-sm font-medium text-foreground break-all">
-                    {repo.repositoryName}
-                  </h4>
-                  <p className="text-xs font-mono text-muted-foreground mt-0.5">
-                    Score change: {repo.scoreChangeLabel} · Security:{' '}
-                    {repo.securityScore === null
-                      ? 'Not scanned'
-                      : `${repo.securityScore}/100`}
-                  </p>
-                </div>
-                <ScoreNumeral
-                  score={repo.currentScore}
-                  size="sm"
-                  showDenominator
-                />
-              </div>
-
-              <div className="grid md:grid-cols-3 gap-5 text-xs">
-                {/* 1. Confirmed by sync or scan */}
-                <div className="space-y-2">
-                  <p className="font-mono text-[11px] text-status-good">
-                    Confirmed by sync / scan ({repo.confirmedFixes.length})
-                  </p>
-                  {repo.confirmedFixes.length === 0 ? (
-                    <p className="text-muted-foreground">
-                      No sync- or scan-confirmed fixes recorded this month.
+          {snapshot.repositories.map((repo) => {
+            const workCompleted = repo.workCompleted ?? []
+            return (
+              <section key={repo.repositoryId} className="px-5 py-5 space-y-4">
+                <div className="flex flex-col sm:flex-row sm:items-baseline justify-between gap-2 pb-3 border-b border-border/70">
+                  <div>
+                    <h4 className="font-mono text-sm font-medium text-foreground break-all">
+                      {repo.repositoryName}
+                    </h4>
+                    <p className="text-xs font-mono text-muted-foreground mt-0.5">
+                      Score change: {repo.scoreChangeLabel} · Security:{' '}
+                      {repo.securityScore === null
+                        ? 'Not scanned'
+                        : `${repo.securityScore}/100`}
                     </p>
-                  ) : (
-                    <ul className="space-y-1.5">
-                      {repo.confirmedFixes.map((fix, i) => (
-                        <li key={i} className="leading-relaxed">
-                          <span className="text-foreground font-medium">
-                            {fix.summary}
-                          </span>
-                          <span className="block text-[11px] text-muted-foreground">
-                            {fix.detail}
-                          </span>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
+                  </div>
+                  <ScoreNumeral
+                    score={repo.currentScore}
+                    size="sm"
+                    showDenominator
+                  />
                 </div>
 
-                {/* 2. Marked done by maintainer */}
-                <div className="space-y-2">
-                  <p className="font-mono text-[11px] text-foreground">
-                    Marked done by maintainer ({repo.markedDoneTasks.length})
-                  </p>
-                  {repo.markedDoneTasks.length === 0 ? (
-                    <p className="text-muted-foreground">
-                      No tasks marked done manually.
+                <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-5 text-xs">
+                  {/* 1. Confirmed fixes (scan) */}
+                  <div className="space-y-2">
+                    <p className="font-mono text-[11px] text-status-good">
+                      Confirmed fixes ({repo.confirmedFixes.length})
                     </p>
-                  ) : (
-                    <ul className="space-y-1.5">
-                      {repo.markedDoneTasks.map((task, i) => (
-                        <li key={i} className="leading-relaxed">
-                          <span className="text-foreground">{task.title}</span>
-                          <span className="text-muted-foreground">
-                            {' '}
-                            · {task.category}
-                          </span>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                </div>
-
-                {/* 3. Open items */}
-                <div className="space-y-2">
-                  <p className="font-mono text-[11px] text-status-warn">
-                    Open items ({repo.openItems.length})
-                  </p>
-                  {repo.openItems.length === 0 ? (
-                    <p className="text-muted-foreground">
-                      No open maintenance items.
-                    </p>
-                  ) : (
-                    <ul className="space-y-2">
-                      {repo.openItems.map((item, i) => (
-                        <li key={i} className="space-y-0.5 leading-relaxed">
-                          <div className="flex items-center gap-1.5 flex-wrap">
-                            <SeverityBadge severity={item.severity} />
-                            <span className="text-muted-foreground font-mono text-[11px]">
-                              {item.category}
+                    {repo.confirmedFixes.length === 0 ? (
+                      <p className="text-muted-foreground">
+                        No scan-confirmed fixes this month.
+                      </p>
+                    ) : (
+                      <ul className="space-y-1.5">
+                        {repo.confirmedFixes.map((fix, i) => (
+                          <li key={i} className="leading-relaxed">
+                            <span className="text-foreground font-medium">
+                              {fix.summary}
                             </span>
-                          </div>
-                          <p className="text-foreground">{item.summary}</p>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
+                            <span className="block text-[11px] text-muted-foreground">
+                              {fix.detail}
+                            </span>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+
+                  {/* 2. Work completed (merged PRs, closed issues, releases) */}
+                  <div className="space-y-2">
+                    <p className="font-mono text-[11px] text-status-info">
+                      Work completed ({workCompleted.length})
+                    </p>
+                    {workCompleted.length === 0 ? (
+                      <p className="text-muted-foreground">
+                        No merged PRs, closed issues, or releases this month.
+                      </p>
+                    ) : (
+                      <ul className="space-y-1.5">
+                        {workCompleted.map((item, i) => (
+                          <li key={i} className="leading-relaxed">
+                            <span className="text-foreground font-medium">
+                              {item.summary}
+                            </span>
+                            <span className="block text-[11px] text-muted-foreground">
+                              {item.detail}
+                            </span>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+
+                  {/* 3. Marked done by maintainer */}
+                  <div className="space-y-2">
+                    <p className="font-mono text-[11px] text-foreground">
+                      Marked done ({repo.markedDoneTasks.length})
+                    </p>
+                    {repo.markedDoneTasks.length === 0 ? (
+                      <p className="text-muted-foreground">
+                        No tasks marked done this month.
+                      </p>
+                    ) : (
+                      <ul className="space-y-1.5">
+                        {repo.markedDoneTasks.map((task, i) => (
+                          <li key={i} className="leading-relaxed">
+                            <span className="text-foreground">{task.title}</span>
+                            <span className="text-muted-foreground">
+                              {' '}
+                              · {task.category}
+                            </span>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+
+                  {/* 4. Open items */}
+                  <div className="space-y-2">
+                    <p className="font-mono text-[11px] text-status-warn">
+                      Open items ({repo.openItems.length})
+                    </p>
+                    {repo.openItems.length === 0 ? (
+                      <p className="text-muted-foreground">
+                        No open maintenance items.
+                      </p>
+                    ) : (
+                      <ul className="space-y-2">
+                        {repo.openItems.map((item, i) => (
+                          <li key={i} className="space-y-0.5 leading-relaxed">
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <SeverityBadge severity={item.severity} />
+                              <span className="text-muted-foreground font-mono text-[11px]">
+                                {item.category}
+                              </span>
+                            </div>
+                            <p className="text-foreground">{item.summary}</p>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
                 </div>
-              </div>
-            </section>
-          ))}
+              </section>
+            )
+          })}
         </div>
       )}
 

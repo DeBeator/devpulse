@@ -9,6 +9,13 @@
 ALTER TABLE public.profiles
   ADD COLUMN IF NOT EXISTS checklist_dismissed_at TIMESTAMPTZ;
 
+-- 1b. Track when security findings are resolved by a completed scan
+ALTER TABLE public.security_findings
+  ADD COLUMN IF NOT EXISTS resolved_at TIMESTAMPTZ;
+
+CREATE INDEX IF NOT EXISTS idx_security_findings_repo_status_resolved
+  ON public.security_findings(repository_id, status, resolved_at);
+
 -- 2. Clients table
 CREATE TABLE IF NOT EXISTS public.clients (
   id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),

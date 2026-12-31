@@ -10,6 +10,7 @@ import {
   ExternalLink,
   FileCheck2,
   Link2,
+  RefreshCw,
   Trash2,
 } from 'lucide-react'
 import { SectionMarker } from '@/components/app/section-marker'
@@ -46,12 +47,14 @@ export default function ClientDetailClient({
   initialReports,
   initialPeriod,
   initialPreview,
+  initialPreviewError,
 }: {
   client: { id: string; name: string }
   allRepos: RepoOption[]
   initialReports: MonthlyReportRecord[]
   initialPeriod: string
-  initialPreview: MonthlyClientReportSnapshot
+  initialPreview: MonthlyClientReportSnapshot | null
+  initialPreviewError: string | null
 }) {
   const router = useRouter()
 
@@ -68,7 +71,7 @@ export default function ClientDetailClient({
   )
   const [savingRepos, setSavingRepos] = useState(false)
 
-  // Monthly report workflow state (draft -> note -> preview -> approve -> share)
+  // Monthly report workflow state (draft -> note -> preview -> refresh on demand -> approve exact preview)
   const [reports, setReports] = useState<MonthlyReportRecord[]>(initialReports)
   const existingDraft = initialReports.find((r) => r.status === 'draft') ?? null
   const [activeDraftId, setActiveDraftId] = useState<string | null>(
@@ -78,11 +81,15 @@ export default function ClientDetailClient({
     existingDraft?.period_month ?? initialPeriod
   )
   const [note, setNote] = useState(existingDraft?.maintainer_note ?? '')
-  const [preview, setPreview] = useState<MonthlyClientReportSnapshot>(initialPreview)
-  const [loadingPreview, setLoadingPreview] = useState(false)
+  const [preview, setPreview] = useState<MonthlyClientReportSnapshot | null>(
+    initialPreview
+  )
+  const [refreshingData, setRefreshingData] = useState(false)
   const [savingDraft, setSavingDraft] = useState(false)
   const [approving, setApproving] = useState(false)
-  const [reportError, setReportError] = useState<string | null>(null)
+  const [reportError, setReportError] = useState<string | null>(
+    initialPreviewError
+  )
   const [copiedId, setCopiedId] = useState<string | null>(null)
 
   async function handleRename(e: React.FormEvent) {
@@ -146,8 +153,9 @@ export default function ClientDetailClient({
       })
       const data = await res.json()
       if (!res.ok) throw new Error(data.error ?? 'Failed to save assignments')
-      setClientNotice('Repository assignments saved.')
-      await refreshPreview(periodMonth, note)
+      setClientNotice(
+        'Repository assignments saved. Click "Refresh data" on your draft to pull updated repositories into the preview.'
+      )
       router.refresh()
     } catch (err) {
       setClientError(err instanceof Error ? err.message : 'Failed to save assignments')
@@ -156,24 +164,44 @@ export default function ClientDetailClient({
     }
   }
 
-  async function refreshPreview(nextPeriod: string, nextNote: string) {
+  async function handleRefreshData(nextPeriod = periodMonth) {
     try {
-      setLoadingPreview(true)
+      setRefreshingData(true)
       setReportError(null)
-      const qs = new URLSearchParams({
-        period: nextPeriod,
-        note: nextNote,
-      })
-      const res = await fetch(`/api/clients/${client.id}/reports?${qs.toString()}`)
-      const data = await res.json()
-      if (!res.ok) throw new Error(data.error ?? 'Failed to load preview')
-      if (data.preview) {
-        setPreview(data.preview)
+
+      if (activeDraftId) {
+        const res = await fetch(
+          `/api/clients/${client.id}/reports/${activeDraftId}`,
+          {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              period_month: nextPeriod,
+              maintainer_note: note,
+              refresh: true,
+            }),
+          }
+        )
+        const data = await res.json()
+        if (!res.ok) throw new Error(data.error ?? 'Failed to refresh draft data')
+        setReports((prev) =>
+          prev.map((r) => (r.id === activeDraftId ? data.report : r))
+        )
+        setPreview(data.preview ?? data.report.snapshot_json ?? null)
+      } else {
+        const qs = new URLSearchParams({
+          period: nextPeriod,
+          note,
+        })
+        const res = await fetch(`/api/clients/${client.id}/reports?${qs.toString()}`)
+        const data = await res.json()
+        if (!res.ok) throw new Error(data.error ?? 'Failed to load preview')
+        setPreview(data.preview ?? null)
       }
     } catch (err) {
-      setReportError(err instanceof Error ? err.message : 'Failed to refresh preview')
+      setReportError(err instanceof Error ? err.message : 'Failed to refresh data')
     } finally {
-      setLoadingPreview(false)
+      setRefreshingData(false)
     }
   }
 
@@ -191,6 +219,7 @@ export default function ClientDetailClient({
             body: JSON.stringify({
               period_month: periodMonth,
               maintainer_note: note,
+              refresh: false,
             }),
           }
         )
@@ -199,7 +228,7 @@ export default function ClientDetailClient({
         setReports((prev) =>
           prev.map((r) => (r.id === activeDraftId ? data.report : r))
         )
-        await refreshPreview(periodMonth, note)
+        if (data.preview) setPreview(data.preview)
         return activeDraftId
       } else {
         const res = await fetch(`/api/clients/${client.id}/reports`, {
@@ -312,7 +341,7 @@ export default function ClientDetailClient({
         />
       )}
 
-      {/* 1. Monthly Report Workflow (Draft -> Note -> Preview -> Approve -> Share) */}
+      {/* 1. Monthly Report Workflow (Draft -> Note -> Preview -> Refresh on demand -> Approve exact preview) */}
       <section aria-labelledby="monthly-report-heading" className="space-y-5">
         <div className="space-y-1.5">
           <SectionMarker>Monthly report workflow</SectionMarker>
@@ -323,7 +352,7 @@ export default function ClientDetailClient({
             Draft, review &amp; approve monthly report
           </h2>
           <p className="text-xs text-muted-foreground max-w-2xl leading-relaxed">
-            Pick a month, add your maintainer note, review the exact redacted preview below, and approve to freeze an immutable snapshot and generate a shareable <code className="font-mono">noindex</code> link.
+            Your draft saves the exact previewed data below and only refreshes when you click <strong>Refresh data</strong>. Approving freezes that exact preview into an immutable <code className="font-mono">noindex</code> client link.
           </p>
         </div>
 
@@ -344,7 +373,7 @@ export default function ClientDetailClient({
                   const val = e.target.value
                   setPeriodMonth(val)
                   if (/^\d{4}-(0[1-9]|1[0-2])$/.test(val)) {
-                    refreshPreview(val, note)
+                    handleRefreshData(val)
                   }
                 }}
                 className="w-full min-h-[44px] text-sm font-mono bg-background border border-border px-3 py-2 text-foreground"
@@ -365,10 +394,11 @@ export default function ClientDetailClient({
                 value={note}
                 onChange={(e) => {
                   setNote(e.target.value)
-                  setPreview((prev) => ({
-                    ...prev,
-                    maintainerNote: e.target.value.trim(),
-                  }))
+                  setPreview((prev) =>
+                    prev
+                      ? { ...prev, maintainerNote: e.target.value.trim() }
+                      : prev
+                  )
                 }}
                 placeholder="Summary of this month's maintenance, priorities for next month, or context for the client…"
                 className="w-full text-sm bg-background border border-border px-3 py-2 text-foreground placeholder:text-muted-foreground"
@@ -380,23 +410,44 @@ export default function ClientDetailClient({
             <AppStatePanel
               tone="danger"
               icon={<AlertCircle className="h-4 w-4 text-status-danger" aria-hidden="true" />}
-              title="Report action failed"
+              title="Report data error"
               description={reportError}
+              action={
+                <button
+                  type="button"
+                  onClick={() => handleRefreshData(periodMonth)}
+                  className="min-h-[44px] px-4 py-2 text-xs font-medium border border-border bg-card hover:bg-accent/70 transition-colors"
+                >
+                  Retry
+                </button>
+              }
             />
           )}
 
           <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-border">
             <span className="text-xs font-mono text-muted-foreground">
-              {loadingPreview
-                ? 'Refreshing preview…'
+              {refreshingData
+                ? 'Refreshing snapshot from latest syncs…'
                 : activeDraftId
-                  ? 'Draft saved — review preview below before approving'
-                  : 'Unsaved draft'}
+                  ? 'Draft snapshot saved — approving freezes this exact preview'
+                  : 'Save draft or approve to freeze this preview'}
             </span>
             <div className="flex items-center gap-2 flex-wrap">
               <button
                 type="button"
-                disabled={savingDraft || approving}
+                disabled={refreshingData || savingDraft || approving}
+                onClick={() => handleRefreshData(periodMonth)}
+                className="inline-flex items-center justify-center gap-1.5 min-h-[44px] px-3.5 py-2 text-xs font-medium border border-border bg-background text-foreground hover:bg-accent/70 disabled:opacity-50 transition-colors"
+              >
+                <RefreshCw
+                  className={`h-3.5 w-3.5 ${refreshingData ? 'animate-spin' : ''}`}
+                  aria-hidden="true"
+                />
+                {refreshingData ? 'Refreshing…' : 'Refresh data'}
+              </button>
+              <button
+                type="button"
+                disabled={savingDraft || approving || refreshingData}
                 onClick={handleSaveDraft}
                 className="inline-flex items-center justify-center min-h-[44px] px-4 py-2 text-xs font-medium border border-border bg-background text-foreground hover:bg-accent/70 disabled:opacity-50 transition-colors"
               >
@@ -404,7 +455,13 @@ export default function ClientDetailClient({
               </button>
               <button
                 type="button"
-                disabled={approving || savingDraft || selectedRepoIds.length === 0}
+                disabled={
+                  approving ||
+                  savingDraft ||
+                  refreshingData ||
+                  !preview ||
+                  selectedRepoIds.length === 0
+                }
                 onClick={handleApprove}
                 className="inline-flex items-center justify-center gap-1.5 min-h-[44px] px-4 py-2 text-xs font-medium bg-primary text-primary-foreground hover:opacity-90 disabled:opacity-50 transition-opacity"
               >
@@ -416,7 +473,28 @@ export default function ClientDetailClient({
         </div>
 
         {/* Exact Client Preview */}
-        <MonthlyReportSheet snapshot={preview} isDraft />
+        {preview ? (
+          <MonthlyReportSheet snapshot={preview} isDraft />
+        ) : (
+          <EmptyState
+            tone="danger"
+            icon={<AlertCircle className="h-5 w-5 text-status-danger" aria-hidden="true" />}
+            title="Preview unavailable"
+            description={
+              reportError ??
+              'Click Refresh data to load the monthly report preview for this client.'
+            }
+            action={
+              <button
+                type="button"
+                onClick={() => handleRefreshData(periodMonth)}
+                className="min-h-[44px] px-4 py-2 text-xs font-medium bg-primary text-primary-foreground hover:opacity-90 transition-opacity"
+              >
+                Refresh data
+              </button>
+            }
+          />
+        )}
       </section>
 
       {/* 2. Approved & Shared Snapshots */}

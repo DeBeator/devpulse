@@ -34,7 +34,8 @@ describe('monthly client report builder', () => {
           scores: [
             { overall: 84, security: 100, calculated_at: '2026-12-28T00:00:00Z' },
           ],
-          tasks: [],
+          openTasks: [],
+          doneTasksInPeriod: [],
           openFindings: [],
           resolvedFindings: [],
           mergedPrCount: 0,
@@ -50,7 +51,57 @@ describe('monthly client report builder', () => {
     expect(snapshot.summary.averageChangeLabel).toBe('No earlier data')
   })
 
-  it('separates sync/scan-confirmed fixes from tasks only marked done and redacts security details', () => {
+  it('compares average score change ONLY across repos that have both current and previous scores', () => {
+    const snapshot = buildMonthlyClientReportSnapshot({
+      clientName: 'Agency Client',
+      periodMonth: '2026-12',
+      maintainerNote: '',
+      generatedAt: '2026-12-30T12:00:00Z',
+      repositories: [
+        {
+          // Has both scores: 80 -> 90 (+10)
+          id: 'repo-with-history',
+          full_name: 'client/core',
+          scores: [
+            { overall: 90, security: 100, calculated_at: '2026-12-28T00:00:00Z' },
+            { overall: 80, security: 100, calculated_at: '2026-11-28T00:00:00Z' },
+          ],
+          openTasks: [],
+          doneTasksInPeriod: [],
+          openFindings: [],
+          resolvedFindings: [],
+          mergedPrCount: 0,
+          closedIssueCount: 0,
+          releases: [],
+        },
+        {
+          // Newly connected repo with only 1 score (40) — must NOT skew the delta!
+          id: 'repo-new',
+          full_name: 'client/new-service',
+          scores: [
+            { overall: 40, security: null, calculated_at: '2026-12-28T00:00:00Z' },
+          ],
+          openTasks: [],
+          doneTasksInPeriod: [],
+          openFindings: [],
+          resolvedFindings: [],
+          mergedPrCount: 0,
+          closedIssueCount: 0,
+          releases: [],
+        },
+      ],
+    })
+
+    // Overall current average across both repos is (90 + 40) / 2 = 65
+    expect(snapshot.summary.averageScore).toBe(65)
+    // Comparable average compares ONLY repo-with-history (90 vs 80 = Up 10 points),
+    // NOT 65 vs 80 (which would falsely say Down 15 points!)
+    expect(snapshot.summary.comparableRepoCount).toBe(1)
+    expect(snapshot.summary.previousAverageScore).toBe(80)
+    expect(snapshot.summary.averageChangeLabel).toBe('Up 10 points')
+  })
+
+  it('separates scan-confirmed fixes, work completed (PRs/issues/releases), and maintainer-marked done tasks', () => {
     const snapshot = buildMonthlyClientReportSnapshot({
       clientName: 'Northstar Commerce',
       periodMonth: '2026-12',
@@ -64,24 +115,25 @@ describe('monthly client report builder', () => {
             { overall: 88, security: 100, calculated_at: '2026-12-29T00:00:00Z' },
             { overall: 74, security: 75, calculated_at: '2026-11-30T00:00:00Z' },
           ],
-          tasks: [
+          openTasks: [
+            {
+              severity: 'high',
+              category: 'pull_requests',
+              title: 'Review stale PR #142',
+            },
+          ],
+          doneTasksInPeriod: [
             {
               severity: 'critical',
               category: 'security',
               title: 'Rotate key in src/lib/shipping.ts:28',
-              status: 'done',
+              resolved_at: '2026-12-16T00:00:00Z',
             },
             {
               severity: 'medium',
               category: 'documentation',
               title: 'Update deployment README',
-              status: 'done',
-            },
-            {
-              severity: 'high',
-              category: 'pull_requests',
-              title: 'Review stale PR #142',
-              status: 'open',
+              resolved_at: '2026-12-18T00:00:00Z',
             },
           ],
           openFindings: [{ severity: 'high' }],
@@ -96,15 +148,17 @@ describe('monthly client report builder', () => {
     const repo = snapshot.repositories[0]
     expect(repo.scoreChangeLabel).toBe('Up 14 points')
 
-    // Confirmed fixes come from sync/scan only
-    expect(repo.confirmedFixes.map((f) => f.kind)).toEqual([
-      'security_scan',
+    // Confirmed fixes come from completed scan only
+    expect(repo.confirmedFixes.map((f) => f.kind)).toEqual(['security_scan'])
+
+    // Merged PRs, closed issues, and releases are "Work completed", not fixes
+    expect(repo.workCompleted.map((w) => w.kind)).toEqual([
       'pull_request',
       'issue',
       'release',
     ])
 
-    // Maintainer-marked done tasks are kept separate and security paths redacted
+    // Maintainer-marked done tasks are separate and security paths redacted
     expect(repo.markedDoneTasks).toEqual([
       { category: 'security', title: 'Marked security task done' },
       { category: 'documentation', title: 'Update deployment README' },
@@ -126,7 +180,8 @@ describe('monthly client report builder', () => {
           id: 'repo-active',
           full_name: 'harbor/web',
           scores: [{ overall: 90, security: 100, calculated_at: '2026-12-28T00:00:00Z' }],
-          tasks: [],
+          openTasks: [],
+          doneTasksInPeriod: [],
           openFindings: [],
           resolvedFindings: [],
           mergedPrCount: 2,
@@ -137,9 +192,8 @@ describe('monthly client report builder', () => {
           id: 'repo-revoked',
           full_name: 'harbor/secret-api',
           scores: [{ overall: 40, security: 50, calculated_at: '2026-12-28T00:00:00Z' }],
-          tasks: [
-            { severity: 'high', category: 'issues', title: 'Open bug', status: 'open' },
-          ],
+          openTasks: [{ severity: 'high', category: 'issues', title: 'Open bug' }],
+          doneTasksInPeriod: [],
           openFindings: [{ severity: 'critical' }],
           resolvedFindings: [],
           mergedPrCount: 0,
@@ -152,7 +206,6 @@ describe('monthly client report builder', () => {
     expect(snapshot.summary.repositoryCount).toBe(2)
     expect(snapshot.summary.averageScore).toBe(65)
 
-    // Cut out repo-revoked
     const filtered = filterSnapshotForActiveRepos(
       snapshot,
       new Set(['repo-active'])

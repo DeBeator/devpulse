@@ -2,7 +2,10 @@ import { createClient } from '@/lib/supabase/server'
 import { createServiceClient } from '@/lib/supabase/service'
 import { randomBytes } from 'crypto'
 import { NextRequest, NextResponse } from 'next/server'
-import { loadClientMonthlySnapshot } from '@/lib/reports/load-client-monthly-data'
+import {
+  filterSnapshotForActiveRepos,
+  type MonthlyClientReportSnapshot,
+} from '@/lib/reports/monthly-client-report'
 
 export async function POST(
   request: NextRequest,
@@ -30,12 +33,19 @@ export async function POST(
         .maybeSingle(),
       serviceClient
         .from('monthly_client_reports')
-        .select('id, status, period_month, maintainer_note')
+        .select('id, status, period_month, maintainer_note, snapshot_json')
         .eq('id', reportId)
         .eq('client_id', clientId)
         .eq('user_id', user.id)
         .maybeSingle(),
     ])
+
+    if (clientRes.error || reportRes.error) {
+      return NextResponse.json(
+        { error: (clientRes.error ?? reportRes.error)?.message },
+        { status: 500 }
+      )
+    }
 
     if (!clientRes.data || !reportRes.data) {
       return NextResponse.json({ error: 'Report not found' }, { status: 404 })
@@ -44,6 +54,13 @@ export async function POST(
     if (reportRes.data.status !== 'draft') {
       return NextResponse.json(
         { error: 'Only draft reports can be approved' },
+        { status: 400 }
+      )
+    }
+
+    if (!reportRes.data.snapshot_json) {
+      return NextResponse.json(
+        { error: 'Draft has no saved preview snapshot. Save or refresh the draft before approving.' },
         { status: 400 }
       )
     }
@@ -65,23 +82,47 @@ export async function POST(
         ? body.maintainer_note.trim().slice(0, 2000)
         : reportRes.data.maintainer_note
 
-    // Freeze immutable redacted snapshot at approval time
-    const snapshot = await loadClientMonthlySnapshot(serviceClient, {
-      userId: user.id,
-      clientId,
-      clientName: clientRes.data.name,
-      periodMonth: reportRes.data.period_month,
-      maintainerNote: finalNote,
-      generatedAt: approvedAt,
-      expiresAt,
-    })
+    // Approve the EXACT previewed snapshot saved on the draft (never silently re-query new metrics),
+    // while still verifying none of its repositories have been revoked.
+    const savedSnapshot = reportRes.data.snapshot_json as MonthlyClientReportSnapshot
+    const snapshotRepoIds = savedSnapshot.repositories.map((r) => r.repositoryId)
+
+    let activeRepoIds = new Set<string>()
+    if (snapshotRepoIds.length > 0) {
+      const { data: activeRepos, error: activeReposErr } = await serviceClient
+        .from('repositories')
+        .select('id')
+        .eq('user_id', user.id)
+        .in('id', snapshotRepoIds)
+        .eq('access_revoked', false)
+        .not('installation_id', 'is', null)
+
+      if (activeReposErr) {
+        return NextResponse.json(
+          { error: `Failed to verify repository access: ${activeReposErr.message}` },
+          { status: 500 }
+        )
+      }
+
+      activeRepoIds = new Set((activeRepos ?? []).map((r) => r.id))
+    }
+
+    const finalSnapshot = filterSnapshotForActiveRepos(
+      {
+        ...savedSnapshot,
+        clientName: clientRes.data.name,
+        maintainerNote: finalNote,
+        expiresAt,
+      },
+      activeRepoIds
+    )
 
     const { data: approved, error } = await serviceClient
       .from('monthly_client_reports')
       .update({
         status: 'approved',
         maintainer_note: finalNote,
-        snapshot_json: snapshot,
+        snapshot_json: finalSnapshot,
         token,
         approved_at: approvedAt,
         expires_at: expiresAt,
@@ -90,7 +131,9 @@ export async function POST(
       .eq('id', reportId)
       .eq('client_id', clientId)
       .eq('user_id', user.id)
-      .select('id, period_month, status, maintainer_note, snapshot_json, token, approved_at, expires_at, revoked_at, created_at, updated_at')
+      .select(
+        'id, period_month, status, maintainer_note, snapshot_json, token, approved_at, expires_at, revoked_at, created_at, updated_at'
+      )
       .single()
 
     if (error) {
@@ -104,7 +147,10 @@ export async function POST(
   } catch (error) {
     console.error('Approve client report error:', error)
     return NextResponse.json(
-      { error: 'Failed to approve report' },
+      {
+        error:
+          error instanceof Error ? error.message : 'Failed to approve report',
+      },
       { status: 500 }
     )
   }

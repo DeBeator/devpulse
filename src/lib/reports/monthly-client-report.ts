@@ -1,5 +1,11 @@
 export interface MonthlyConfirmedFix {
-  kind: 'security_scan' | 'pull_request' | 'issue' | 'release'
+  kind: 'security_scan'
+  summary: string
+  detail: string
+}
+
+export interface MonthlyWorkCompleted {
+  kind: 'pull_request' | 'issue' | 'release'
   summary: string
   detail: string
 }
@@ -24,6 +30,7 @@ export interface MonthlyRepoSnapshot {
   scoreChangeLabel: string
   securityScore: number | null
   confirmedFixes: MonthlyConfirmedFix[]
+  workCompleted: MonthlyWorkCompleted[]
   markedDoneTasks: MonthlyMarkedDoneTask[]
   openItems: MonthlyOpenItem[]
 }
@@ -38,8 +45,10 @@ export interface MonthlyClientReportSnapshot {
     repositoryCount: number
     averageScore: number | null
     previousAverageScore: number | null
+    comparableRepoCount: number
     averageChangeLabel: string
     confirmedFixCount: number
+    workCompletedCount: number
     markedDoneCount: number
     openItemCount: number
   }
@@ -54,12 +63,16 @@ export interface RepoMonthlySourceData {
     security: number | null
     calculated_at: string
   }>
-  tasks: Array<{
+  openTasks: Array<{
     severity: 'critical' | 'high' | 'medium' | 'low'
     category: string
     title: string
-    status: string
-    updated_at?: string | null
+  }>
+  doneTasksInPeriod: Array<{
+    severity: 'critical' | 'high' | 'medium' | 'low'
+    category: string
+    title: string
+    resolved_at: string
   }>
   openFindings: Array<{
     severity: 'critical' | 'high' | 'medium' | 'low'
@@ -114,25 +127,46 @@ export function computeSummaryFromRepos(
   const scoredCurrent = repositories
     .map((r) => r.currentScore)
     .filter((s): s is number => s !== null)
-  const scoredPrevious = repositories
-    .map((r) => r.previousScore)
-    .filter((s): s is number => s !== null)
 
   const averageScore =
     scoredCurrent.length > 0
       ? Math.round(scoredCurrent.reduce((a, b) => a + b, 0) / scoredCurrent.length)
       : null
+
+  // Compare averages ONLY across repositories that have BOTH current and previous scores
+  const comparable = repositories.filter(
+    (r): r is MonthlyRepoSnapshot & { currentScore: number; previousScore: number } =>
+      r.currentScore !== null && r.previousScore !== null
+  )
+
+  const comparableCurrentAvg =
+    comparable.length > 0
+      ? Math.round(
+          comparable.reduce((sum, r) => sum + r.currentScore, 0) / comparable.length
+        )
+      : null
+
   const previousAverageScore =
-    scoredPrevious.length > 0
-      ? Math.round(scoredPrevious.reduce((a, b) => a + b, 0) / scoredPrevious.length)
+    comparable.length > 0
+      ? Math.round(
+          comparable.reduce((sum, r) => sum + r.previousScore, 0) / comparable.length
+        )
       : null
 
   return {
     repositoryCount: repositories.length,
     averageScore,
     previousAverageScore,
-    averageChangeLabel: formatScoreChangeLabel(averageScore, previousAverageScore),
+    comparableRepoCount: comparable.length,
+    averageChangeLabel: formatScoreChangeLabel(
+      comparableCurrentAvg,
+      previousAverageScore
+    ),
     confirmedFixCount: repositories.reduce((sum, r) => sum + r.confirmedFixes.length, 0),
+    workCompletedCount: repositories.reduce(
+      (sum, r) => sum + (r.workCompleted?.length ?? 0),
+      0
+    ),
     markedDoneCount: repositories.reduce((sum, r) => sum + r.markedDoneTasks.length, 0),
     openItemCount: repositories.reduce((sum, r) => sum + r.openItems.length, 0),
   }
@@ -165,9 +199,8 @@ export function buildMonthlyClientReportSnapshot(input: {
         ? currentScore - previousScore
         : null
 
-    // 1. Confirmed fixes (backed by GitHub sync or Vaultless scan)
+    // 1. Confirmed fixes (verified by a completed scan)
     const confirmedFixes: MonthlyConfirmedFix[] = []
-
     if (repo.resolvedFindings.length > 0) {
       confirmedFixes.push({
         kind: 'security_scan',
@@ -176,33 +209,32 @@ export function buildMonthlyClientReportSnapshot(input: {
       })
     }
 
+    // 2. Work completed (merged PRs, closed issues, published releases — distinct from fixes)
+    const workCompleted: MonthlyWorkCompleted[] = []
     if (repo.mergedPrCount > 0) {
-      confirmedFixes.push({
+      workCompleted.push({
         kind: 'pull_request',
         summary: `Merged ${repo.mergedPrCount} pull request${repo.mergedPrCount === 1 ? '' : 's'}`,
-        detail: 'Confirmed by GitHub sync',
+        detail: 'Synced from GitHub',
       })
     }
-
     if (repo.closedIssueCount > 0) {
-      confirmedFixes.push({
+      workCompleted.push({
         kind: 'issue',
         summary: `Closed ${repo.closedIssueCount} issue${repo.closedIssueCount === 1 ? '' : 's'}`,
-        detail: 'Confirmed by GitHub sync',
+        detail: 'Synced from GitHub',
       })
     }
-
     for (const rel of repo.releases.slice(0, 5)) {
-      confirmedFixes.push({
+      workCompleted.push({
         kind: 'release',
         summary: `Published release ${rel.tag_name}`,
-        detail: 'Confirmed by GitHub sync',
+        detail: 'Synced from GitHub',
       })
     }
 
-    // 2. Tasks marked done by maintainer (explicitly separated from sync/scan-confirmed fixes)
-    const markedDoneTasks: MonthlyMarkedDoneTask[] = repo.tasks
-      .filter((t) => t.status === 'done')
+    // 3. Tasks marked done by maintainer within the report month
+    const markedDoneTasks: MonthlyMarkedDoneTask[] = repo.doneTasksInPeriod
       .slice(0, 12)
       .map((t) => ({
         category: t.category.replace('_', ' '),
@@ -212,7 +244,7 @@ export function buildMonthlyClientReportSnapshot(input: {
             : t.title,
       }))
 
-    // 3. Open items (strictly redacted — never include file paths or secret values)
+    // 4. Open items (strictly redacted — never include file paths or secret values)
     const openItems: MonthlyOpenItem[] = []
     if (repo.openFindings.length > 0) {
       const hasCritical = repo.openFindings.some((f) => f.severity === 'critical')
@@ -223,8 +255,8 @@ export function buildMonthlyClientReportSnapshot(input: {
       })
     }
 
-    for (const task of repo.tasks) {
-      if (task.status !== 'open' || task.category === 'security') continue
+    for (const task of repo.openTasks) {
+      if (task.category === 'security') continue
       openItems.push({
         severity: task.severity,
         category: task.category.replace('_', ' '),
@@ -241,6 +273,7 @@ export function buildMonthlyClientReportSnapshot(input: {
       scoreChangeLabel: formatScoreChangeLabel(currentScore, previousScore),
       securityScore: latest ? latest.security : null,
       confirmedFixes,
+      workCompleted,
       markedDoneTasks,
       openItems: openItems.slice(0, 12),
     }

@@ -4,6 +4,7 @@ import { notFound, redirect } from 'next/navigation'
 import Link from 'next/link'
 import { ArrowLeft } from 'lucide-react'
 import { PageHeader } from '@/components/app/page-header'
+import type { MonthlyClientReportSnapshot } from '@/lib/reports/monthly-client-report'
 import { loadClientMonthlySnapshot } from '@/lib/reports/load-client-monthly-data'
 import ClientDetailClient from './client-detail-client'
 
@@ -45,7 +46,9 @@ export default async function ClientDetailPage({
       .order('full_name', { ascending: true }),
     supabase
       .from('monthly_client_reports')
-      .select('id, period_month, status, maintainer_note, token, approved_at, expires_at, revoked_at, created_at')
+      .select(
+        'id, period_month, status, maintainer_note, snapshot_json, token, approved_at, expires_at, revoked_at, created_at'
+      )
       .eq('client_id', id)
       .eq('user_id', user.id)
       .order('created_at', { ascending: false }),
@@ -72,6 +75,7 @@ export default async function ClientDetailPage({
     period_month: string
     status: 'draft' | 'approved' | 'revoked'
     maintainer_note: string
+    snapshot_json: MonthlyClientReportSnapshot | null
     token: string | null
     approved_at: string | null
     expires_at: string | null
@@ -82,21 +86,34 @@ export default async function ClientDetailPage({
   const activeDraft = initialReports.find((r) => r.status === 'draft')
   const initialPeriod = activeDraft?.period_month ?? getCurrentUtcMonth()
 
-  const serviceClient = createServiceClient()
-  const initialPreview = await loadClientMonthlySnapshot(serviceClient, {
-    userId: user.id,
-    clientId: client.id,
-    clientName: client.name,
-    periodMonth: initialPeriod,
-    maintainerNote: activeDraft?.maintainer_note ?? '',
-  })
+  // Use the draft's saved preview snapshot when present; only load fresh data
+  // when there is no saved draft snapshot yet.
+  let initialPreview: MonthlyClientReportSnapshot | null =
+    activeDraft?.snapshot_json ?? null
+  let initialPreviewError: string | null = null
+
+  if (!initialPreview) {
+    try {
+      const serviceClient = createServiceClient()
+      initialPreview = await loadClientMonthlySnapshot(serviceClient, {
+        userId: user.id,
+        clientId: client.id,
+        clientName: client.name,
+        periodMonth: initialPeriod,
+        maintainerNote: activeDraft?.maintainer_note ?? '',
+      })
+    } catch (err) {
+      initialPreviewError =
+        err instanceof Error ? err.message : 'Failed to load monthly report data'
+    }
+  }
 
   return (
     <div className="space-y-8">
       <PageHeader
         marker="Client"
         title={client.name}
-        description="Assign repositories, draft monthly maintenance reports with your note, preview the exact sheet, and approve a frozen snapshot to share."
+        description="Assign repositories, draft monthly maintenance reports with your note, preview the exact sheet, and approve the previewed snapshot to share."
         backLink={
           <Link
             href="/dashboard/clients"
@@ -114,6 +131,7 @@ export default async function ClientDetailPage({
         initialReports={initialReports}
         initialPeriod={initialPeriod}
         initialPreview={initialPreview}
+        initialPreviewError={initialPreviewError}
       />
     </div>
   )

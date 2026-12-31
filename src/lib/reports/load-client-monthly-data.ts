@@ -20,7 +20,7 @@ export async function loadClientMonthlySnapshot(
 ): Promise<MonthlyClientReportSnapshot> {
   const { startIso, endIso } = getPeriodBounds(params.periodMonth)
 
-  const { data: repos } = await supabase
+  const { data: repos, error: reposError } = await supabase
     .from('repositories')
     .select('id, full_name')
     .eq('user_id', params.userId)
@@ -28,6 +28,10 @@ export async function loadClientMonthlySnapshot(
     .eq('access_revoked', false)
     .not('installation_id', 'is', null)
     .order('full_name', { ascending: true })
+
+  if (reposError) {
+    throw new Error(`Failed to load client repositories: ${reposError.message}`)
+  }
 
   const activeRepos = repos ?? []
   const repoIds = activeRepos.map((r) => r.id)
@@ -44,60 +48,93 @@ export async function loadClientMonthlySnapshot(
   }
 
   // Strictly avoid selecting commit messages, contributor emails, or secret file paths
-  const [scoresRes, tasksRes, openFindingsRes, resolvedFindingsRes, mergedPrsRes, closedIssuesRes, releasesRes] =
-    await Promise.all([
-      supabase
-        .from('health_scores')
-        .select('repository_id, overall, security, calculated_at')
-        .in('repository_id', repoIds)
-        .lt('calculated_at', endIso)
-        .order('calculated_at', { ascending: false }),
-      supabase
-        .from('fix_tasks')
-        .select('repository_id, severity, category, title, status, updated_at')
-        .in('repository_id', repoIds),
-      supabase
-        .from('security_findings')
-        .select('repository_id, severity')
-        .in('repository_id', repoIds)
-        .eq('status', 'open'),
-      supabase
-        .from('security_findings')
-        .select('repository_id, severity, resolved_at')
-        .in('repository_id', repoIds)
-        .eq('status', 'resolved')
-        .gte('resolved_at', startIso)
-        .lt('resolved_at', endIso),
-      supabase
-        .from('pull_requests')
-        .select('repository_id')
-        .in('repository_id', repoIds)
-        .eq('merged', true)
-        .gte('merged_at', startIso)
-        .lt('merged_at', endIso),
-      supabase
-        .from('issues')
-        .select('repository_id')
-        .in('repository_id', repoIds)
-        .eq('state', 'closed')
-        .gte('closed_at', startIso)
-        .lt('closed_at', endIso),
-      supabase
-        .from('releases')
-        .select('repository_id, tag_name, published_at')
-        .in('repository_id', repoIds)
-        .eq('is_prerelease', false)
-        .gte('published_at', startIso)
-        .lt('published_at', endIso)
-        .order('published_at', { ascending: false }),
-    ])
+  const [
+    scoresRes,
+    openTasksRes,
+    doneTasksRes,
+    openFindingsRes,
+    resolvedFindingsRes,
+    mergedPrsRes,
+    closedIssuesRes,
+    releasesRes,
+  ] = await Promise.all([
+    supabase
+      .from('health_scores')
+      .select('repository_id, overall, security, calculated_at')
+      .in('repository_id', repoIds)
+      .lt('calculated_at', endIso)
+      .order('calculated_at', { ascending: false }),
+    supabase
+      .from('fix_tasks')
+      .select('repository_id, severity, category, title')
+      .in('repository_id', repoIds)
+      .eq('status', 'open'),
+    supabase
+      .from('fix_tasks')
+      .select('repository_id, severity, category, title, resolved_at')
+      .in('repository_id', repoIds)
+      .eq('status', 'done')
+      .gte('resolved_at', startIso)
+      .lt('resolved_at', endIso),
+    supabase
+      .from('security_findings')
+      .select('repository_id, severity')
+      .in('repository_id', repoIds)
+      .eq('status', 'open'),
+    supabase
+      .from('security_findings')
+      .select('repository_id, severity, resolved_at')
+      .in('repository_id', repoIds)
+      .eq('status', 'resolved')
+      .gte('resolved_at', startIso)
+      .lt('resolved_at', endIso),
+    supabase
+      .from('pull_requests')
+      .select('repository_id')
+      .in('repository_id', repoIds)
+      .eq('merged', true)
+      .gte('merged_at', startIso)
+      .lt('merged_at', endIso),
+    supabase
+      .from('issues')
+      .select('repository_id')
+      .in('repository_id', repoIds)
+      .eq('state', 'closed')
+      .gte('closed_at', startIso)
+      .lt('closed_at', endIso),
+    supabase
+      .from('releases')
+      .select('repository_id, tag_name, published_at')
+      .in('repository_id', repoIds)
+      .eq('prerelease', false)
+      .eq('draft', false)
+      .gte('published_at', startIso)
+      .lt('published_at', endIso)
+      .order('published_at', { ascending: false }),
+  ])
+
+  const queryErrors: Array<[string, { message: string } | null]> = [
+    ['health_scores', scoresRes.error],
+    ['fix_tasks (open)', openTasksRes.error],
+    ['fix_tasks (done)', doneTasksRes.error],
+    ['security_findings (open)', openFindingsRes.error],
+    ['security_findings (resolved)', resolvedFindingsRes.error],
+    ['pull_requests', mergedPrsRes.error],
+    ['issues', closedIssuesRes.error],
+    ['releases', releasesRes.error],
+  ]
+
+  for (const [label, err] of queryErrors) {
+    if (err) {
+      throw new Error(`Failed to load ${label} for monthly report: ${err.message}`)
+    }
+  }
 
   const sources: RepoMonthlySourceData[] = activeRepos.map((repo) => {
     const repoScores = (scoresRes.data ?? []).filter((s) => s.repository_id === repo.id)
     const inPeriodScores = repoScores.filter((s) => s.calculated_at >= startIso)
     const prePeriodScore = repoScores.find((s) => s.calculated_at < startIso)
 
-    // Latest score up to end of period + earlier baseline (either pre-period or earliest in period)
     const selectedScores: RepoMonthlySourceData['scores'] = []
     if (repoScores[0]) {
       selectedScores.push(repoScores[0])
@@ -112,14 +149,20 @@ export async function loadClientMonthlySnapshot(
       id: repo.id,
       full_name: repo.full_name,
       scores: selectedScores,
-      tasks: (tasksRes.data ?? [])
+      openTasks: (openTasksRes.data ?? [])
         .filter((t) => t.repository_id === repo.id)
         .map((t) => ({
           severity: t.severity as 'critical' | 'high' | 'medium' | 'low',
           category: t.category,
           title: t.title,
-          status: t.status,
-          updated_at: t.updated_at,
+        })),
+      doneTasksInPeriod: (doneTasksRes.data ?? [])
+        .filter((t) => t.repository_id === repo.id && Boolean(t.resolved_at))
+        .map((t) => ({
+          severity: t.severity as 'critical' | 'high' | 'medium' | 'low',
+          category: t.category,
+          title: t.title,
+          resolved_at: t.resolved_at as string,
         })),
       openFindings: (openFindingsRes.data ?? [])
         .filter((f) => f.repository_id === repo.id)

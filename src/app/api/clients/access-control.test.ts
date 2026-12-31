@@ -212,7 +212,44 @@ describe('Clients and monthly reports ownership isolation (User B vs User A)', (
           period_month: '2026-12',
           status: 'draft',
           maintainer_note: 'Private draft note',
-          snapshot_json: null,
+          snapshot_json: {
+            clientName: 'Acme Corp',
+            periodMonth: '2026-12',
+            generatedAt: '2026-12-15T00:00:00Z',
+            maintainerNote: 'Private draft note',
+            summary: {
+              repositoryCount: 1,
+              averageScore: 77,
+              previousAverageScore: 70,
+              comparableRepoCount: 1,
+              averageChangeLabel: 'Up 7 points',
+              confirmedFixCount: 0,
+              workCompletedCount: 1,
+              markedDoneCount: 0,
+              openItemCount: 0,
+            },
+            repositories: [
+              {
+                repositoryId: 'repo-a',
+                repositoryName: 'acme/web',
+                currentScore: 77,
+                previousScore: 70,
+                scoreDelta: 7,
+                scoreChangeLabel: 'Up 7 points',
+                securityScore: 100,
+                confirmedFixes: [],
+                workCompleted: [
+                  {
+                    kind: 'pull_request',
+                    summary: 'Merged 1 pull request',
+                    detail: 'Synced from GitHub',
+                  },
+                ],
+                markedDoneTasks: [],
+                openItems: [],
+              },
+            ],
+          },
           token: null,
           approved_at: null,
           expires_at: null,
@@ -374,5 +411,32 @@ describe('Clients and monthly reports ownership isolation (User B vs User A)', (
     expect(db.repositories).toHaveLength(1)
     expect(db.repositories[0].id).toBe('repo-a')
     expect(db.repositories[0].client_id).toBeNull()
+  })
+
+  it('approves the exact previewed snapshot saved with the draft rather than silently recomputing', async () => {
+    mockGetUser.mockResolvedValue({
+      data: { user: { id: USER_A } },
+      error: null,
+    })
+
+    const res = await approveReport(
+      new NextRequest(
+        'http://localhost:3000/api/clients/client-a/reports/report-a-draft/approve',
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ maintainer_note: 'Final reviewed note' }),
+        }
+      ),
+      { params: Promise.resolve({ id: 'client-a', reportId: 'report-a-draft' }) }
+    )
+
+    expect(res.status).toBe(200)
+    const body = await res.json()
+    expect(body.report.status).toBe('approved')
+    expect(body.report.snapshot_json.summary.averageScore).toBe(77)
+    expect(body.report.snapshot_json.maintainerNote).toBe('Final reviewed note')
+    expect(body.report.snapshot_json.repositories).toHaveLength(1)
+    expect(body.report.snapshot_json.repositories[0].repositoryId).toBe('repo-a')
   })
 })
