@@ -3,10 +3,7 @@ import { NextResponse } from 'next/server'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { createServiceClient } from '@/lib/supabase/service'
 import { getGitHubUserToken } from './user-installations'
-import {
-  clearGitHubTokenCookies,
-  tryRefreshRequestGitHubToken,
-} from './token-cookie'
+import { tryRefreshRequestGitHubToken } from './token-cookie'
 import { enforceUserRepoAccess, type RepoAccessRecord } from './repo-access'
 
 /**
@@ -58,15 +55,13 @@ export async function guardRepositoryAccess(
 
   if (!check.allowed) {
     if (check.reason === 'token_expired') {
-      const res = NextResponse.json(
+      return NextResponse.json(
         {
           error: 'Your GitHub session expired. Sign in again.',
           reauth_required: true,
         },
         { status: 401 }
       )
-      clearGitHubTokenCookies(res)
-      return res
     }
     if (check.reason === 'revoked') {
       return NextResponse.json(

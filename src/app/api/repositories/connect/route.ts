@@ -7,7 +7,6 @@ import {
   listUserInstallationRepositories,
 } from '@/lib/github/user-installations'
 import {
-  clearGitHubTokenCookies,
   setGitHubTokenCookies,
   tryRefreshRequestGitHubToken,
   type RefreshedGitHubTokens,
@@ -68,15 +67,13 @@ export async function POST(request: NextRequest) {
     }
 
     if (!userToken) {
-      const res = NextResponse.json(
+      return NextResponse.json(
         {
           error: 'Your GitHub session expired. Sign in again.',
           reauth_required: true,
         },
         { status: 401 }
       )
-      clearGitHubTokenCookies(res)
-      return res
     }
 
     let instList = await listUserInstallations(userToken)
@@ -90,15 +87,13 @@ export async function POST(request: NextRequest) {
 
     if (!instList.ok) {
       if (instList.expired) {
-        const res = NextResponse.json(
+        return NextResponse.json(
           {
             error: 'Your GitHub session expired. Sign in again.',
             reauth_required: true,
           },
           { status: 401 }
         )
-        clearGitHubTokenCookies(res)
-        return res
       }
       return NextResponse.json(
         { error: 'Failed to verify GitHub installation access.' },

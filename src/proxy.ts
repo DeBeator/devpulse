@@ -3,7 +3,6 @@ import { NextRequest, NextResponse } from 'next/server'
 import { sanitizeRedirectPath } from '@/lib/auth/redirect'
 import {
   buildTokenCookieOptions,
-  clearGitHubTokenCookies,
   GITHUB_USER_REFRESH_COOKIE,
   GITHUB_USER_TOKEN_COOKIE,
   isTokenRecordExpiring,
@@ -126,16 +125,11 @@ export async function proxy(request: NextRequest) {
               buildTokenCookieOptions(refreshed.tokens.refreshExpiresIn)
             )
           }
-        } else {
-          // Refresh failed: clear dead cookies so the app prompts for sign-in
-          request.cookies.delete(GITHUB_USER_TOKEN_COOKIE)
-          request.cookies.delete(GITHUB_USER_REFRESH_COOKIE)
-          supabaseResponse = NextResponse.next({ request })
-          for (const c of pendingSupabaseCookies) {
-            supabaseResponse.cookies.set(c.name, c.value, c.options)
-          }
-          clearGitHubTokenCookies(supabaseResponse)
         }
+        // If refresh fails (e.g. a concurrent request already rotated the
+        // single-use refresh token), do NOT clear cookies here — otherwise the
+        // losing request would wipe out the winner's freshly issued cookies.
+        // Downstream pages/APIs will prompt for sign-in only if no usable token remains.
       }
     }
   }

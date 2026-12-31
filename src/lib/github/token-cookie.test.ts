@@ -159,7 +159,7 @@ describe('Encrypted GitHub user token cookies & refresh flow', () => {
     expect(openGitHubTokenCookie(setRefresh, 'user-a', 'refresh')?.token).toBe('ghr_fresh_refresh')
   })
 
-  it('clears cookies in proxy.ts when refresh fails', async () => {
+  it('does not clear cookies in proxy.ts when refresh fails', async () => {
     const expiredAccess = sealGitHubTokenCookie(
       'user-a',
       'ghu_old_access',
@@ -195,8 +195,94 @@ describe('Encrypted GitHub user token cookies & refresh flow', () => {
 
     const res = await proxy(req)
     expect(res.status).toBe(200)
-    expect(res.cookies.get(GITHUB_USER_TOKEN_COOKIE)?.value).toBe('')
-    expect(res.cookies.get(GITHUB_USER_REFRESH_COOKIE)?.value).toBe('')
+    expect(res.cookies.get(GITHUB_USER_TOKEN_COOKIE)).toBeUndefined()
+    expect(res.cookies.get(GITHUB_USER_REFRESH_COOKIE)).toBeUndefined()
+  })
+
+  it('handles two concurrent refreshes using one refresh token without wiping the winner’s new cookies', async () => {
+    const expiredAccess = sealGitHubTokenCookie(
+      'user-a',
+      'ghu_expired_access',
+      'access',
+      60,
+      Date.now() - 120_000
+    )!
+    const singleUseRefresh = sealGitHubTokenCookie(
+      'user-a',
+      'ghr_single_use',
+      'refresh',
+      86400
+    )!
+
+    let refreshCallCount = 0
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string | URL) => {
+        if (String(url) === 'https://github.com/login/oauth/access_token') {
+          refreshCallCount++
+          if (refreshCallCount === 1) {
+            return new Response(
+              JSON.stringify({
+                access_token: 'ghu_winner_access',
+                expires_in: 28800,
+                refresh_token: 'ghr_winner_refresh',
+                refresh_token_expires_in: 15552000,
+              }),
+              { status: 200, headers: { 'Content-Type': 'application/json' } }
+            )
+          }
+          // Second concurrent request sees the rotated single-use token rejected
+          return new Response(
+            JSON.stringify({
+              error: 'bad_refresh_token',
+              error_description: 'The refresh token passed is incorrect or expired.',
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } }
+          )
+        }
+        return new Response('Unexpected', { status: 404 })
+      })
+    )
+
+    const cookieHeader = `${GITHUB_USER_TOKEN_COOKIE}=${expiredAccess}; ${GITHUB_USER_REFRESH_COOKIE}=${singleUseRefresh}`
+    const [res1, res2] = await Promise.all([
+      proxy(
+        new NextRequest('http://localhost:3000/dashboard/repo-1', {
+          headers: { cookie: cookieHeader },
+        })
+      ),
+      proxy(
+        new NextRequest('http://localhost:3000/dashboard/repo-1?tab=security', {
+          headers: { cookie: cookieHeader },
+        })
+      ),
+    ])
+
+    expect(refreshCallCount).toBe(2)
+
+    // Winner sets the fresh encrypted access and refresh cookies
+    const winnerAccess = res1.cookies.get(GITHUB_USER_TOKEN_COOKIE)?.value
+    const winnerRefresh = res1.cookies.get(GITHUB_USER_REFRESH_COOKIE)?.value
+    expect(openGitHubTokenCookie(winnerAccess, 'user-a', 'access')?.token).toBe(
+      'ghu_winner_access'
+    )
+    expect(openGitHubTokenCookie(winnerRefresh, 'user-a', 'refresh')?.token).toBe(
+      'ghr_winner_refresh'
+    )
+
+    // Loser must NOT emit cookie deletions that would overwrite the winner's cookies
+    expect(res2.cookies.get(GITHUB_USER_TOKEN_COOKIE)).toBeUndefined()
+    expect(res2.cookies.get(GITHUB_USER_REFRESH_COOKIE)).toBeUndefined()
+
+    // Subsequent request with the winner's surviving cookies reads the fresh token
+    const nextReq = new NextRequest('http://localhost:3000/dashboard/repo-1', {
+      headers: {
+        cookie: `${GITHUB_USER_TOKEN_COOKIE}=${winnerAccess}; ${GITHUB_USER_REFRESH_COOKIE}=${winnerRefresh}`,
+      },
+    })
+    expect(
+      readGitHubAccessTokenFromCookies(nextReq.cookies, 'user-a', null)
+    ).toBe('ghu_winner_access')
   })
 
   it('refreshes on demand in /api/github/repositories when access token returns 401, and asks for sign-in only if refresh fails', async () => {

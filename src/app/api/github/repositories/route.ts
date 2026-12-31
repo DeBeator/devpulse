@@ -10,7 +10,6 @@ import {
   listUserInstallationRepositories,
 } from '@/lib/github/user-installations'
 import {
-  clearGitHubTokenCookies,
   setGitHubTokenCookies,
   tryRefreshRequestGitHubToken,
   type RefreshedGitHubTokens,
@@ -54,7 +53,7 @@ export async function GET(request: NextRequest) {
     }
 
     if (!userToken) {
-      const res = NextResponse.json(
+      return NextResponse.json(
         {
           error: 'Your GitHub session expired. Sign in again.',
           reauth_required: true,
@@ -62,8 +61,6 @@ export async function GET(request: NextRequest) {
         },
         { status: 401 }
       )
-      clearGitHubTokenCookies(res)
-      return res
     }
 
     // List installations accessible to THIS signed-in user via GET /user/installations
@@ -78,7 +75,7 @@ export async function GET(request: NextRequest) {
 
     if (!instList.ok) {
       if (instList.expired) {
-        const res = NextResponse.json(
+        return NextResponse.json(
           {
             error: 'Your GitHub session expired. Sign in again.',
             reauth_required: true,
@@ -86,8 +83,6 @@ export async function GET(request: NextRequest) {
           },
           { status: 401 }
         )
-        clearGitHubTokenCookies(res)
-        return res
       }
       return NextResponse.json(
         { error: 'Failed to load GitHub App installations' },
