@@ -218,4 +218,84 @@ describe('monthly client report builder', () => {
     expect(filtered.summary.openItemCount).toBe(0)
     expect(JSON.stringify(filtered)).not.toContain('harbor/secret-api')
   })
+
+  it('counts real totals (30 PRs, 10 findings, 20 tasks) while shortening displayed lists with overflow counts', () => {
+    const resolvedFindings = Array.from({ length: 10 }, (_, i) => ({
+      severity: (i === 0 ? 'critical' : 'high') as 'critical' | 'high',
+      resolved_at: '2026-12-15T00:00:00Z',
+    }))
+    const openFindings = Array.from({ length: 10 }, () => ({
+      severity: 'high' as const,
+    }))
+    const doneTasksInPeriod = Array.from({ length: 20 }, (_, i) => ({
+      severity: 'medium' as const,
+      category: 'issues',
+      title: `Completed maintenance task #${i + 1}`,
+      resolved_at: '2026-12-18T00:00:00Z',
+    }))
+    const openTasks = Array.from({ length: 20 }, (_, i) => ({
+      severity: 'medium' as const,
+      category: 'pull_requests',
+      title: `Open maintenance task #${i + 1}`,
+    }))
+    const releases = Array.from({ length: 7 }, (_, i) => ({
+      tag_name: `v2.${i}.0`,
+      published_at: '2026-12-20T00:00:00Z',
+    }))
+
+    const snapshot = buildMonthlyClientReportSnapshot({
+      clientName: 'High Volume Client',
+      periodMonth: '2026-12',
+      maintainerNote: 'Busy release cycle.',
+      generatedAt: '2026-12-30T12:00:00Z',
+      repositories: [
+        {
+          id: 'repo-busy',
+          full_name: 'client/platform',
+          scores: [
+            { overall: 82, security: 60, calculated_at: '2026-12-29T00:00:00Z' },
+          ],
+          openTasks,
+          doneTasksInPeriod,
+          openFindings,
+          resolvedFindings,
+          mergedPrCount: 30,
+          closedIssueCount: 14,
+          releases,
+        },
+      ],
+    })
+
+    const repo = snapshot.repositories[0]
+
+    // Real full totals in summary and repo.counts
+    expect(snapshot.summary.confirmedFixCount).toBe(10)
+    expect(snapshot.summary.workCompletedCount).toBe(30 + 14 + 7)
+    expect(snapshot.summary.markedDoneCount).toBe(20)
+    expect(snapshot.summary.openItemCount).toBe(10 + 20)
+
+    expect(repo.counts).toEqual({
+      resolvedFindings: 10,
+      mergedPrs: 30,
+      closedIssues: 14,
+      releases: 7,
+      workCompleted: 51,
+      markedDoneTasks: 20,
+      openFindings: 10,
+      openTasks: 20,
+      openItems: 30,
+    })
+
+    // Displayed lists are shortened, with accurate "and N more" overflow counts
+    expect(repo.markedDoneTasks).toHaveLength(12)
+    expect(repo.moreCounts.markedDoneTasks).toBe(8)
+
+    // 1 security summary row + 11 open task rows = 12 displayed; 20 - 11 = 9 more
+    expect(repo.openItems).toHaveLength(12)
+    expect(repo.moreCounts.openTasks).toBe(9)
+
+    // 1 PR summary + 1 issue summary + 5 release rows = 7 displayed; 7 - 5 = 2 more releases
+    expect(repo.workCompleted).toHaveLength(7)
+    expect(repo.moreCounts.releases).toBe(2)
+  })
 })

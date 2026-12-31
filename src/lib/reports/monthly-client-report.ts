@@ -1,11 +1,17 @@
+export const MAX_RELEASES_SHOWN = 5
+export const MAX_DONE_TASKS_SHOWN = 12
+export const MAX_OPEN_ITEMS_SHOWN = 12
+
 export interface MonthlyConfirmedFix {
   kind: 'security_scan'
+  count: number
   summary: string
   detail: string
 }
 
 export interface MonthlyWorkCompleted {
   kind: 'pull_request' | 'issue' | 'release'
+  count: number
   summary: string
   detail: string
 }
@@ -21,6 +27,18 @@ export interface MonthlyOpenItem {
   summary: string
 }
 
+export interface MonthlyRepoCounts {
+  resolvedFindings: number
+  mergedPrs: number
+  closedIssues: number
+  releases: number
+  workCompleted: number
+  markedDoneTasks: number
+  openFindings: number
+  openTasks: number
+  openItems: number
+}
+
 export interface MonthlyRepoSnapshot {
   repositoryId: string
   repositoryName: string
@@ -29,6 +47,12 @@ export interface MonthlyRepoSnapshot {
   scoreDelta: number | null
   scoreChangeLabel: string
   securityScore: number | null
+  counts: MonthlyRepoCounts
+  moreCounts: {
+    releases: number
+    markedDoneTasks: number
+    openTasks: number
+  }
   confirmedFixes: MonthlyConfirmedFix[]
   workCompleted: MonthlyWorkCompleted[]
   markedDoneTasks: MonthlyMarkedDoneTask[]
@@ -153,6 +177,35 @@ export function computeSummaryFromRepos(
         )
       : null
 
+  const confirmedFixCount = repositories.reduce((sum, r) => {
+    if (r.counts) return sum + r.counts.resolvedFindings
+    return (
+      sum +
+      r.confirmedFixes.reduce((acc, f) => acc + (typeof f.count === 'number' ? f.count : 1), 0)
+    )
+  }, 0)
+
+  const workCompletedCount = repositories.reduce((sum, r) => {
+    if (r.counts) return sum + r.counts.workCompleted
+    return (
+      sum +
+      (r.workCompleted ?? []).reduce(
+        (acc, w) => acc + (typeof w.count === 'number' ? w.count : 1),
+        0
+      )
+    )
+  }, 0)
+
+  const markedDoneCount = repositories.reduce((sum, r) => {
+    if (r.counts) return sum + r.counts.markedDoneTasks
+    return sum + r.markedDoneTasks.length
+  }, 0)
+
+  const openItemCount = repositories.reduce((sum, r) => {
+    if (r.counts) return sum + r.counts.openItems
+    return sum + r.openItems.length
+  }, 0)
+
   return {
     repositoryCount: repositories.length,
     averageScore,
@@ -162,20 +215,18 @@ export function computeSummaryFromRepos(
       comparableCurrentAvg,
       previousAverageScore
     ),
-    confirmedFixCount: repositories.reduce((sum, r) => sum + r.confirmedFixes.length, 0),
-    workCompletedCount: repositories.reduce(
-      (sum, r) => sum + (r.workCompleted?.length ?? 0),
-      0
-    ),
-    markedDoneCount: repositories.reduce((sum, r) => sum + r.markedDoneTasks.length, 0),
-    openItemCount: repositories.reduce((sum, r) => sum + r.openItems.length, 0),
+    confirmedFixCount,
+    workCompletedCount,
+    markedDoneCount,
+    openItemCount,
   }
 }
 
 /**
  * Builds a strictly redacted monthly client report snapshot across a client's
- * repositories. Never includes secret values, finding file paths, commit
- * messages, or contributor emails.
+ * repositories. Totals always count real underlying items even when displayed
+ * lists are shortened. Never includes secret values, finding file paths,
+ * commit messages, or contributor emails.
  */
 export function buildMonthlyClientReportSnapshot(input: {
   clientName: string
@@ -199,70 +250,87 @@ export function buildMonthlyClientReportSnapshot(input: {
         ? currentScore - previousScore
         : null
 
+    const resolvedFindingsCount = repo.resolvedFindings.length
+    const mergedPrsCount = repo.mergedPrCount
+    const closedIssuesCount = repo.closedIssueCount
+    const releasesCount = repo.releases.length
+    const doneTasksCount = repo.doneTasksInPeriod.length
+    const openFindingsCount = repo.openFindings.length
+    const nonSecurityOpenTasks = repo.openTasks.filter((t) => t.category !== 'security')
+    const openTasksCount = nonSecurityOpenTasks.length
+
     // 1. Confirmed fixes (verified by a completed scan)
     const confirmedFixes: MonthlyConfirmedFix[] = []
-    if (repo.resolvedFindings.length > 0) {
+    if (resolvedFindingsCount > 0) {
       confirmedFixes.push({
         kind: 'security_scan',
-        summary: `Resolved ${repo.resolvedFindings.length} security finding${repo.resolvedFindings.length === 1 ? '' : 's'}`,
+        count: resolvedFindingsCount,
+        summary: `Resolved ${resolvedFindingsCount} security finding${resolvedFindingsCount === 1 ? '' : 's'}`,
         detail: 'Confirmed by completed Vaultless scan',
       })
     }
 
     // 2. Work completed (merged PRs, closed issues, published releases — distinct from fixes)
     const workCompleted: MonthlyWorkCompleted[] = []
-    if (repo.mergedPrCount > 0) {
+    if (mergedPrsCount > 0) {
       workCompleted.push({
         kind: 'pull_request',
-        summary: `Merged ${repo.mergedPrCount} pull request${repo.mergedPrCount === 1 ? '' : 's'}`,
+        count: mergedPrsCount,
+        summary: `Merged ${mergedPrsCount} pull request${mergedPrsCount === 1 ? '' : 's'}`,
         detail: 'Synced from GitHub',
       })
     }
-    if (repo.closedIssueCount > 0) {
+    if (closedIssuesCount > 0) {
       workCompleted.push({
         kind: 'issue',
-        summary: `Closed ${repo.closedIssueCount} issue${repo.closedIssueCount === 1 ? '' : 's'}`,
+        count: closedIssuesCount,
+        summary: `Closed ${closedIssuesCount} issue${closedIssuesCount === 1 ? '' : 's'}`,
         detail: 'Synced from GitHub',
       })
     }
-    for (const rel of repo.releases.slice(0, 5)) {
+    const shownReleases = repo.releases.slice(0, MAX_RELEASES_SHOWN)
+    for (const rel of shownReleases) {
       workCompleted.push({
         kind: 'release',
+        count: 1,
         summary: `Published release ${rel.tag_name}`,
         detail: 'Synced from GitHub',
       })
     }
+    const hiddenReleases = Math.max(0, releasesCount - shownReleases.length)
 
     // 3. Tasks marked done by maintainer within the report month
-    const markedDoneTasks: MonthlyMarkedDoneTask[] = repo.doneTasksInPeriod
-      .slice(0, 12)
-      .map((t) => ({
-        category: t.category.replace('_', ' '),
-        title:
-          t.category === 'security'
-            ? 'Marked security task done'
-            : t.title,
-      }))
+    const shownDoneTasks = repo.doneTasksInPeriod.slice(0, MAX_DONE_TASKS_SHOWN)
+    const markedDoneTasks: MonthlyMarkedDoneTask[] = shownDoneTasks.map((t) => ({
+      category: t.category.replace('_', ' '),
+      title:
+        t.category === 'security'
+          ? 'Marked security task done'
+          : t.title,
+    }))
+    const hiddenMarkedDoneTasks = Math.max(0, doneTasksCount - shownDoneTasks.length)
 
     // 4. Open items (strictly redacted — never include file paths or secret values)
     const openItems: MonthlyOpenItem[] = []
-    if (repo.openFindings.length > 0) {
+    if (openFindingsCount > 0) {
       const hasCritical = repo.openFindings.some((f) => f.severity === 'critical')
       openItems.push({
         severity: hasCritical ? 'critical' : 'high',
         category: 'security',
-        summary: `${repo.openFindings.length} open security finding${repo.openFindings.length === 1 ? '' : 's'} under review`,
+        summary: `${openFindingsCount} open security finding${openFindingsCount === 1 ? '' : 's'} under review`,
       })
     }
 
-    for (const task of repo.openTasks) {
-      if (task.category === 'security') continue
+    const taskSlotLimit = Math.max(0, MAX_OPEN_ITEMS_SHOWN - openItems.length)
+    const shownOpenTasks = nonSecurityOpenTasks.slice(0, taskSlotLimit)
+    for (const task of shownOpenTasks) {
       openItems.push({
         severity: task.severity,
         category: task.category.replace('_', ' '),
         summary: task.title,
       })
     }
+    const hiddenOpenTasks = Math.max(0, openTasksCount - shownOpenTasks.length)
 
     return {
       repositoryId: repo.id,
@@ -272,10 +340,26 @@ export function buildMonthlyClientReportSnapshot(input: {
       scoreDelta,
       scoreChangeLabel: formatScoreChangeLabel(currentScore, previousScore),
       securityScore: latest ? latest.security : null,
+      counts: {
+        resolvedFindings: resolvedFindingsCount,
+        mergedPrs: mergedPrsCount,
+        closedIssues: closedIssuesCount,
+        releases: releasesCount,
+        workCompleted: mergedPrsCount + closedIssuesCount + releasesCount,
+        markedDoneTasks: doneTasksCount,
+        openFindings: openFindingsCount,
+        openTasks: openTasksCount,
+        openItems: openFindingsCount + openTasksCount,
+      },
+      moreCounts: {
+        releases: hiddenReleases,
+        markedDoneTasks: hiddenMarkedDoneTasks,
+        openTasks: hiddenOpenTasks,
+      },
       confirmedFixes,
       workCompleted,
       markedDoneTasks,
-      openItems: openItems.slice(0, 12),
+      openItems,
     }
   })
 

@@ -139,6 +139,18 @@ export function MonthlyReportSheet({
         <div className="divide-y divide-border">
           {snapshot.repositories.map((repo) => {
             const workCompleted = repo.workCompleted ?? []
+            const confirmedTotal =
+              repo.counts?.resolvedFindings ?? repo.confirmedFixes.length
+            const workTotal =
+              repo.counts?.workCompleted ?? workCompleted.length
+            const doneTotal =
+              repo.counts?.markedDoneTasks ?? repo.markedDoneTasks.length
+            const openTotal =
+              repo.counts?.openItems ?? repo.openItems.length
+            const moreReleases = repo.moreCounts?.releases ?? 0
+            const moreDone = repo.moreCounts?.markedDoneTasks ?? 0
+            const moreOpen = repo.moreCounts?.openTasks ?? 0
+
             return (
               <section key={repo.repositoryId} className="px-5 py-5 space-y-4">
                 <div className="flex flex-col sm:flex-row sm:items-baseline justify-between gap-2 pb-3 border-b border-border/70">
@@ -164,7 +176,7 @@ export function MonthlyReportSheet({
                   {/* 1. Confirmed fixes (scan) */}
                   <div className="space-y-2">
                     <p className="font-mono text-[11px] text-status-good">
-                      Confirmed fixes ({repo.confirmedFixes.length})
+                      Confirmed fixes ({confirmedTotal})
                     </p>
                     {repo.confirmedFixes.length === 0 ? (
                       <p className="text-muted-foreground">
@@ -189,75 +201,96 @@ export function MonthlyReportSheet({
                   {/* 2. Work completed (merged PRs, closed issues, releases) */}
                   <div className="space-y-2">
                     <p className="font-mono text-[11px] text-status-info">
-                      Work completed ({workCompleted.length})
+                      Work completed ({workTotal})
                     </p>
                     {workCompleted.length === 0 ? (
                       <p className="text-muted-foreground">
                         No merged PRs, closed issues, or releases this month.
                       </p>
                     ) : (
-                      <ul className="space-y-1.5">
-                        {workCompleted.map((item, i) => (
-                          <li key={i} className="leading-relaxed">
-                            <span className="text-foreground font-medium">
-                              {item.summary}
-                            </span>
-                            <span className="block text-[11px] text-muted-foreground">
-                              {item.detail}
-                            </span>
-                          </li>
-                        ))}
-                      </ul>
+                      <>
+                        <ul className="space-y-1.5">
+                          {workCompleted.map((item, i) => (
+                            <li key={i} className="leading-relaxed">
+                              <span className="text-foreground font-medium">
+                                {item.summary}
+                              </span>
+                              <span className="block text-[11px] text-muted-foreground">
+                                {item.detail}
+                              </span>
+                            </li>
+                          ))}
+                        </ul>
+                        {moreReleases > 0 && (
+                          <p className="font-mono text-[11px] text-muted-foreground">
+                            and {moreReleases} more release{moreReleases === 1 ? '' : 's'}
+                          </p>
+                        )}
+                      </>
                     )}
                   </div>
 
                   {/* 3. Marked done by maintainer */}
                   <div className="space-y-2">
                     <p className="font-mono text-[11px] text-foreground">
-                      Marked done ({repo.markedDoneTasks.length})
+                      Marked done ({doneTotal})
                     </p>
                     {repo.markedDoneTasks.length === 0 ? (
                       <p className="text-muted-foreground">
                         No tasks marked done this month.
                       </p>
                     ) : (
-                      <ul className="space-y-1.5">
-                        {repo.markedDoneTasks.map((task, i) => (
-                          <li key={i} className="leading-relaxed">
-                            <span className="text-foreground">{task.title}</span>
-                            <span className="text-muted-foreground">
-                              {' '}
-                              · {task.category}
-                            </span>
-                          </li>
-                        ))}
-                      </ul>
+                      <>
+                        <ul className="space-y-1.5">
+                          {repo.markedDoneTasks.map((task, i) => (
+                            <li key={i} className="leading-relaxed">
+                              <span className="text-foreground">{task.title}</span>
+                              <span className="text-muted-foreground">
+                                {' '}
+                                · {task.category}
+                              </span>
+                            </li>
+                          ))}
+                        </ul>
+                        {moreDone > 0 && (
+                          <p className="font-mono text-[11px] text-muted-foreground">
+                            and {moreDone} more
+                          </p>
+                        )}
+                      </>
                     )}
                   </div>
 
                   {/* 4. Open items */}
                   <div className="space-y-2">
                     <p className="font-mono text-[11px] text-status-warn">
-                      Open items ({repo.openItems.length})
+                      Open items ({openTotal})
                     </p>
                     {repo.openItems.length === 0 ? (
                       <p className="text-muted-foreground">
                         No open maintenance items.
                       </p>
                     ) : (
-                      <ul className="space-y-2">
-                        {repo.openItems.map((item, i) => (
-                          <li key={i} className="space-y-0.5 leading-relaxed">
-                            <div className="flex items-center gap-1.5 flex-wrap">
-                              <SeverityBadge severity={item.severity} />
-                              <span className="text-muted-foreground font-mono text-[11px]">
-                                {item.category}
-                              </span>
-                            </div>
-                            <p className="text-foreground">{item.summary}</p>
-                          </li>
-                        ))}
-                      </ul>
+                      <>
+                        <ul className="space-y-2">
+                          {repo.openItems.map((item, i) => (
+                            <li key={i} className="space-y-0.5 leading-relaxed">
+                              <div className="flex items-center gap-1.5 flex-wrap">
+                                <SeverityBadge severity={item.severity} />
+                                <span className="text-muted-foreground font-mono text-[11px]">
+                                  {item.category}
+                                </span>
+                              </div>
+                              <p className="text-foreground">{item.summary}</p>
+                            </li>
+                          ))}
+                        </ul>
+                        {moreOpen > 0 && (
+                          <p className="font-mono text-[11px] text-muted-foreground">
+                            and {moreOpen} more
+                          </p>
+                        )}
+                      </>
                     )}
                   </div>
                 </div>
