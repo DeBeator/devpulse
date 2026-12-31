@@ -14,6 +14,12 @@ import {
   type ChecklistStep,
 } from '@/components/app/first-run-checklist'
 import { AppStatePanel, SyncStatusBadge } from '@/components/app/status-badge'
+import {
+  AnimatedNumber,
+  AppSection,
+  StaggerGroup,
+  StaggerItem,
+} from '@/components/app/motion'
 import type { DrawerTask } from '@/components/app/evidence-drawer'
 import { TASK_SEVERITY_ORDER, type TaskSeverity } from '@/lib/tasks/builder'
 import { getEffectiveTaskStatus } from '@/lib/tasks/snooze'
@@ -306,13 +312,13 @@ export default async function DashboardPage() {
 
       {/* Thin-ruled summary metrics strip */}
       <section aria-label="Workspace summary">
-        <div className="grid grid-cols-2 md:grid-cols-4 border-t border-b border-border divide-y md:divide-y-0 md:divide-x divide-border bg-card">
-          <div className="p-4 sm:p-5 space-y-1.5">
+        <StaggerGroup className="grid grid-cols-2 md:grid-cols-4 border-t border-b border-border divide-y md:divide-y-0 md:divide-x divide-border bg-card">
+          <StaggerItem className="p-4 sm:p-5 space-y-1.5">
             <p className="text-[11px] font-mono text-muted-foreground">Avg health</p>
             <ScoreNumeral score={avgHealth} size="md" />
-          </div>
+          </StaggerItem>
 
-          <div className="p-4 sm:p-5 space-y-1.5">
+          <StaggerItem className="p-4 sm:p-5 space-y-1.5">
             <p className="text-[11px] font-mono text-muted-foreground">Open fixes</p>
             <div className="flex items-baseline gap-2">
               <span
@@ -320,15 +326,15 @@ export default async function DashboardPage() {
                   rankedTasks.length > 0 ? 'text-status-warn' : 'text-status-good'
                 }`}
               >
-                {rankedTasks.length}
+                <AnimatedNumber value={rankedTasks.length} />
               </span>
               <span className="text-xs text-muted-foreground">
                 {rankedTasks.length === 0 ? 'All clear' : 'Ranked below'}
               </span>
             </div>
-          </div>
+          </StaggerItem>
 
-          <div className="p-4 sm:p-5 space-y-1.5">
+          <StaggerItem className="p-4 sm:p-5 space-y-1.5">
             <p className="text-[11px] font-mono text-muted-foreground">Open findings</p>
             <div className="flex items-baseline gap-2">
               <span
@@ -336,7 +342,7 @@ export default async function DashboardPage() {
                   openFindings.length > 0 ? 'text-status-danger' : 'text-status-good'
                 }`}
               >
-                {openFindings.length}
+                <AnimatedNumber value={openFindings.length} />
               </span>
               <Link
                 href="/dashboard/security"
@@ -345,13 +351,13 @@ export default async function DashboardPage() {
                 Security
               </Link>
             </div>
-          </div>
+          </StaggerItem>
 
-          <div className="p-4 sm:p-5 space-y-1.5">
+          <StaggerItem className="p-4 sm:p-5 space-y-1.5">
             <p className="text-[11px] font-mono text-muted-foreground">Connected</p>
             <div className="flex items-baseline gap-2">
               <span className="font-serif text-3xl font-light tabular-nums text-foreground">
-                {repositories.length}
+                <AnimatedNumber value={repositories.length} />
               </span>
               <Link
                 href="/repositories"
@@ -360,82 +366,86 @@ export default async function DashboardPage() {
                 Manage
               </Link>
             </div>
-          </div>
-        </div>
+          </StaggerItem>
+        </StaggerGroup>
       </section>
 
       {/* 1. Lead with ranked fixes across all repos */}
-      <section aria-labelledby="ranked-fixes-heading" className="space-y-3">
-        <div className="flex items-baseline justify-between gap-4 flex-wrap">
-          <div className="space-y-1.5">
-            <SectionMarker>Priority queue</SectionMarker>
-            <h2
-              id="ranked-fixes-heading"
-              className="font-serif text-2xl font-light tracking-[-0.015em]"
-            >
-              Fixes across all repositories
-            </h2>
+      <AppSection delay={0.08}>
+        <section aria-labelledby="ranked-fixes-heading" className="space-y-3">
+          <div className="flex items-baseline justify-between gap-4 flex-wrap">
+            <div className="space-y-1.5">
+              <SectionMarker>Priority queue</SectionMarker>
+              <h2
+                id="ranked-fixes-heading"
+                className="font-serif text-2xl font-light tracking-[-0.015em]"
+              >
+                Fixes across all repositories
+              </h2>
+            </div>
+            {rankedTasks.length > 0 && (
+              <span className="text-xs font-mono text-muted-foreground">
+                Select any task to inspect evidence
+              </span>
+            )}
           </div>
-          {rankedTasks.length > 0 && (
-            <span className="text-xs font-mono text-muted-foreground">
-              Select any task to inspect evidence
-            </span>
-          )}
-        </div>
 
-        <OverviewFixList initialTasks={rankedTasks} />
-      </section>
+          <OverviewFixList initialTasks={rankedTasks} />
+        </section>
+      </AppSection>
 
       {/* 2. Compact repository list */}
-      <section aria-labelledby="repos-heading" className="space-y-3">
-        <div className="flex items-baseline justify-between gap-4">
-          <div className="space-y-1.5">
-            <SectionMarker>Monitored repositories</SectionMarker>
-            <h2
-              id="repos-heading"
-              className="font-serif text-2xl font-light tracking-[-0.015em]"
+      <AppSection delay={0.14}>
+        <section aria-labelledby="repos-heading" className="space-y-3">
+          <div className="flex items-baseline justify-between gap-4">
+            <div className="space-y-1.5">
+              <SectionMarker>Monitored repositories</SectionMarker>
+              <h2
+                id="repos-heading"
+                className="font-serif text-2xl font-light tracking-[-0.015em]"
+              >
+                Repositories
+              </h2>
+            </div>
+            <Link
+              href="/repositories"
+              className="inline-flex items-center min-h-[44px] text-xs font-medium text-muted-foreground hover:text-foreground underline underline-offset-4"
             >
-              Repositories
-            </h2>
-          </div>
-          <Link
-            href="/repositories"
-            className="inline-flex items-center min-h-[44px] text-xs font-medium text-muted-foreground hover:text-foreground underline underline-offset-4"
-          >
-            Manage connections
-          </Link>
-        </div>
-
-        <div className="border-t border-b border-border divide-y divide-border bg-card">
-          <div className="hidden md:grid md:grid-cols-12 gap-4 px-4 py-2.5 text-[11px] font-mono text-muted-foreground bg-secondary/40">
-            <span className="col-span-4">Repository</span>
-            <span className="col-span-2">Score</span>
-            <span className="col-span-2">Open fixes</span>
-            <span className="col-span-2">Sync status</span>
-            <span className="col-span-2 text-right">Last sync</span>
+              Manage connections
+            </Link>
           </div>
 
-          {repositories.map((repo) => {
-            const health = latestScores.get(repo.id)
-            return (
-              <RepoRow
-                key={repo.id}
-                id={repo.id}
-                fullName={repo.full_name}
-                description={repo.description}
-                score={health?.overall ?? null}
-                openFixCount={openTasksByRepo.get(repo.id) ?? 0}
-                openFindingCount={
-                  openFindings.filter((f) => f.repository_id === repo.id).length
-                }
-                syncStatus={repo.sync_status}
-                lastSyncedAt={repo.last_synced_at}
-                scoreFallback={<CalculateHealthButton repositoryId={repo.id} />}
-              />
-            )
-          })}
-        </div>
-      </section>
+          <div className="border-t border-b border-border divide-y divide-border bg-card">
+            <div className="hidden md:grid md:grid-cols-12 gap-4 px-4 py-2.5 text-[11px] font-mono text-muted-foreground bg-secondary/40">
+              <span className="col-span-4">Repository</span>
+              <span className="col-span-2">Score</span>
+              <span className="col-span-2">Open fixes</span>
+              <span className="col-span-2">Sync status</span>
+              <span className="col-span-2 text-right">Last sync</span>
+            </div>
+
+            {repositories.map((repo) => {
+              const health = latestScores.get(repo.id)
+              return (
+                <RepoRow
+                  key={repo.id}
+                  id={repo.id}
+                  fullName={repo.full_name}
+                  description={repo.description}
+                  score={health?.overall ?? null}
+                  openFixCount={openTasksByRepo.get(repo.id) ?? 0}
+                  openFindingCount={
+                    openFindings.filter((f) => f.repository_id === repo.id).length
+                  }
+                  syncStatus={repo.sync_status}
+                  lastSyncedAt={repo.last_synced_at}
+                  scoreFallback={<CalculateHealthButton repositoryId={repo.id} />}
+                />
+              )
+            })}
+          </div>
+        </section>
+      </AppSection>
     </div>
   )
 }

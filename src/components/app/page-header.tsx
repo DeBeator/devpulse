@@ -1,5 +1,9 @@
+'use client'
+
 import type { ReactNode } from 'react'
+import { motion } from 'framer-motion'
 import { SectionMarker } from './section-marker'
+import { APP_EASE, EditorialRule } from './motion'
 
 interface PageHeaderProps {
   marker?: string
@@ -23,7 +27,12 @@ export function PageHeader({
   banner,
 }: PageHeaderProps) {
   return (
-    <header className="paper-grain border border-border bg-card/80 px-5 py-6 sm:px-6 sm:py-7 space-y-5">
+    <motion.header
+      initial={{ opacity: 0, y: 10 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.36, ease: APP_EASE }}
+      className="relative paper-grain border border-border bg-card/80 px-5 py-6 sm:px-6 sm:py-7 space-y-5 overflow-hidden"
+    >
       <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-5">
         <div className="min-w-0 space-y-2">
           {backLink && <div>{backLink}</div>}
@@ -47,13 +56,23 @@ export function PageHeader({
         </div>
 
         {actions && (
-          <div className="flex flex-wrap items-center gap-2.5 lg:justify-end shrink-0">
+          <motion.div
+            initial={{ opacity: 0, y: 6 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.32, delay: 0.08, ease: APP_EASE }}
+            className="flex flex-wrap items-center gap-2.5 lg:justify-end shrink-0"
+          >
             {actions}
-          </div>
+          </motion.div>
         )}
       </div>
 
       {banner && <div className="space-y-3">{banner}</div>}
-    </header>
+
+      <EditorialRule
+        delay={0.14}
+        className="absolute bottom-0 left-0 right-0 bg-foreground/15"
+      />
+    </motion.header>
   )
 }

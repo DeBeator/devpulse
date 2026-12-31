@@ -1,6 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { motion } from 'framer-motion'
 import {
   AlertCircle,
   CheckCircle2,
@@ -8,6 +9,7 @@ import {
   Loader2,
   RefreshCw,
 } from 'lucide-react'
+import { APP_EASE } from './motion'
 import {
   isJobActiveState,
   type JobDisplayState,
@@ -264,7 +266,10 @@ export function JobProgress({
   const ariaValueText = `${progress.stateLabel}: ${stepText}`
 
   return (
-    <div
+    <motion.div
+      initial={{ opacity: 0, y: 6 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.24, ease: APP_EASE }}
       className={`border ${tones.container} ${compact ? 'p-3 space-y-2' : 'p-4 space-y-2.5'}`}
       aria-live="polite"
     >
@@ -352,9 +357,13 @@ export function JobProgress({
         {progress.indeterminate ? (
           <div className={`h-full ${tones.bar} progress-indeterminate`} />
         ) : (
-          <div
-            className={`h-full ${tones.bar} transition-[width] duration-300 motion-reduce:transition-none`}
-            style={{ width: `${Math.max(0, Math.min(100, progress.percent ?? 0))}%` }}
+          <motion.div
+            className={`h-full ${tones.bar}`}
+            initial={false}
+            animate={{
+              width: `${Math.max(0, Math.min(100, progress.percent ?? 0))}%`,
+            }}
+            transition={{ duration: 0.45, ease: APP_EASE }}
           />
         )}
       </div>
@@ -371,6 +380,6 @@ export function JobProgress({
           {retryError ?? progress.error}
         </p>
       )}
-    </div>
+    </motion.div>
   )
 }

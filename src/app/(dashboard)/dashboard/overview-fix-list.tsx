@@ -2,6 +2,7 @@
 
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
+import { AnimatePresence } from 'framer-motion'
 import { AlertCircle, CheckCircle2 } from 'lucide-react'
 import { TaskRow } from '@/components/app/task-row'
 import { EvidenceDrawer, type DrawerTask } from '@/components/app/evidence-drawer'
@@ -135,17 +136,19 @@ export default function OverviewFixList({
           description="Nothing urgent across your connected repositories. Open any repository below to recalculate its score or refresh its fix list."
         />
       ) : (
-        <ul className="border-t border-b border-border divide-y divide-border bg-card">
-          {openTasks.map((task) => (
-            <TaskRow
-              key={task.id ?? `${task.repository_id}-${task.task_key}`}
-              task={task}
-              showRepo
-              onInspect={setSelectedTask}
-              onUpdateStatus={updateStatus}
-              busy={busyKey === task.task_key}
-            />
-          ))}
+        <ul className="border-t border-b border-border divide-y divide-border bg-card overflow-hidden">
+          <AnimatePresence initial={false} mode="popLayout">
+            {openTasks.map((task) => (
+              <TaskRow
+                key={task.id ?? `${task.repository_id}-${task.task_key}`}
+                task={task}
+                showRepo
+                onInspect={setSelectedTask}
+                onUpdateStatus={updateStatus}
+                busy={busyKey === task.task_key}
+              />
+            ))}
+          </AnimatePresence>
         </ul>
       )}
 

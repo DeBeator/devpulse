@@ -2,8 +2,10 @@
 
 import { useEffect, useId, useRef, useState } from 'react'
 import Link from 'next/link'
+import { AnimatePresence, motion } from 'framer-motion'
 import { Bell, Check, CheckCheck, ShieldAlert } from 'lucide-react'
 import { formatUtcDateTime } from '@/lib/utils'
+import { APP_EASE, APP_SPRING } from './motion'
 
 interface AlertItem {
   id: string
@@ -139,20 +141,34 @@ export function AlertsMenu() {
         }`}
       >
         <Bell className="h-4 w-4 text-foreground" aria-hidden="true" />
-        {unreadCount > 0 && (
-          <span className="absolute top-1.5 right-1.5 min-w-[16px] h-4 px-1 bg-status-danger text-white text-[10px] font-mono font-medium inline-flex items-center justify-center leading-none">
-            {unreadCount > 9 ? '9+' : unreadCount}
-          </span>
-        )}
+        <AnimatePresence>
+          {unreadCount > 0 && (
+            <motion.span
+              key={unreadCount}
+              initial={{ scale: 0.5, opacity: 0 }}
+              animate={{ scale: 1, opacity: 1 }}
+              exit={{ scale: 0.5, opacity: 0 }}
+              transition={APP_SPRING}
+              className="absolute top-1.5 right-1.5 min-w-[16px] h-4 px-1 bg-status-danger text-white text-[10px] font-mono font-medium inline-flex items-center justify-center leading-none"
+            >
+              {unreadCount > 9 ? '9+' : unreadCount}
+            </motion.span>
+          )}
+        </AnimatePresence>
       </button>
 
-      {open && (
-        <div
-          id={panelId}
-          role="dialog"
-          aria-label="Critical security alerts"
-          className="absolute top-full right-0 mt-1.5 z-50 w-[min(92vw,24rem)] border border-border bg-popover text-popover-foreground shadow-sm"
-        >
+      <AnimatePresence>
+        {open && (
+          <motion.div
+            id={panelId}
+            role="dialog"
+            aria-label="Critical security alerts"
+            initial={{ opacity: 0, y: -6, scale: 0.98 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: -4, scale: 0.98 }}
+            transition={{ duration: 0.16, ease: APP_EASE }}
+            className="absolute top-full right-0 mt-1.5 z-50 w-[min(92vw,24rem)] origin-top-right border border-border bg-popover text-popover-foreground shadow-sm"
+          >
           <div className="px-3.5 py-2.5 border-b border-border flex items-center justify-between gap-2">
             <span className="text-xs font-mono font-medium text-foreground">
               Critical finding alerts
@@ -240,8 +256,9 @@ export function AlertsMenu() {
               })
             )}
           </div>
-        </div>
-      )}
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   )
 }

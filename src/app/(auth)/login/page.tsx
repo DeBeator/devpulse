@@ -6,6 +6,12 @@ import { DEMO_REPOSITORIES } from '@/lib/demo/sample-data'
 import { SeverityBadge } from '@/components/app/status-badge'
 import { SectionMarker } from '@/components/app/section-marker'
 import { ScoreNumeral } from '@/components/app/score-numeral'
+import { LandingMotionProvider } from '@/components/landing/motion-primitives'
+import {
+  AppSection,
+  StaggerGroup,
+  StaggerItem,
+} from '@/components/app/motion'
 import LoginActions from './login-client'
 
 interface LoginPageProps {
@@ -25,7 +31,8 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
   const sampleTasks = sample.tasks.slice(0, 3)
 
   return (
-    <div className="relative min-h-screen bg-background text-foreground flex flex-col overflow-x-clip">
+    <LandingMotionProvider>
+      <div className="relative min-h-screen bg-background text-foreground flex flex-col overflow-x-clip">
       {/* Subtle blurred brand watermark behind page content */}
       <div
         aria-hidden="true"
@@ -68,7 +75,7 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
       <main className="relative z-10 flex-1 flex items-center py-10 sm:py-14 px-4 sm:px-6">
         <div className="w-full max-w-5xl mx-auto grid lg:grid-cols-12 gap-10 lg:gap-14 items-center">
           {/* Sign-in form column */}
-          <div className="lg:col-span-5 w-full max-w-md mx-auto lg:mx-0 space-y-6">
+          <AppSection className="lg:col-span-5 w-full max-w-md mx-auto lg:mx-0 space-y-6">
             <div className="space-y-2.5">
               <SectionMarker>Client repository maintenance</SectionMarker>
               <h1 className="font-serif text-4xl sm:text-[2.6rem] font-light tracking-[-0.025em] leading-[1.06]">
@@ -110,73 +117,79 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
                 Terms
               </Link>
             </nav>
-          </div>
+          </AppSection>
 
           {/* Desktop-only labelled product sample */}
-          <aside
-            aria-label="Sample repository preview"
+          <AppSection
+            delay={0.12}
             className="hidden lg:block lg:col-span-7"
           >
-            <div className="border border-border bg-card overflow-hidden">
-              <div className="paper-grain px-5 py-4 border-b border-border flex items-center justify-between gap-3">
-                <div className="min-w-0">
-                  <p className="text-[11px] font-mono text-muted-foreground">
-                    Sample workspace preview
-                  </p>
-                  <p className="text-sm font-mono font-medium truncate mt-0.5">
-                    {sample.full_name}
-                  </p>
+            <aside aria-label="Sample repository preview">
+              <div className="border border-border bg-card overflow-hidden">
+                <div className="paper-grain px-5 py-4 border-b border-border flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="text-[11px] font-mono text-muted-foreground">
+                      Sample workspace preview
+                    </p>
+                    <p className="text-sm font-mono font-medium truncate mt-0.5">
+                      {sample.full_name}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-3 shrink-0">
+                    <span className="px-2 py-0.5 text-[11px] font-mono border border-border bg-background text-muted-foreground">
+                      Sample
+                    </span>
+                    <ScoreNumeral
+                      score={sample.overall}
+                      size="sm"
+                      showDenominator
+                      showLabel={false}
+                    />
+                  </div>
                 </div>
-                <div className="flex items-center gap-3 shrink-0">
-                  <span className="px-2 py-0.5 text-[11px] font-mono border border-border bg-background text-muted-foreground">
-                    Sample
-                  </span>
-                  <ScoreNumeral
-                    score={sample.overall}
-                    size="sm"
-                    showDenominator
-                    showLabel={false}
-                  />
+
+                <div className="p-5 space-y-4">
+                  <div className="flex items-baseline justify-between">
+                    <p className="font-serif text-xl font-light">
+                      This week&apos;s fix list
+                    </p>
+                    <span className="text-xs font-mono text-muted-foreground">
+                      {sample.tasks.length} open items
+                    </span>
+                  </div>
+
+                  <StaggerGroup
+                    delay={0.18}
+                    className="divide-y divide-border border-t border-b border-border"
+                  >
+                    {sampleTasks.map((task) => (
+                      <StaggerItem key={task.task_key} className="py-3 space-y-1">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <SeverityBadge severity={task.severity} />
+                          <span className="text-[11px] font-mono text-muted-foreground">
+                            {task.category.replace('_', ' ')}
+                          </span>
+                        </div>
+                        <p className="text-sm font-medium text-foreground">
+                          {task.title}
+                        </p>
+                        <p className="text-xs font-mono text-muted-foreground">
+                          {task.score_impact}
+                        </p>
+                      </StaggerItem>
+                    ))}
+                  </StaggerGroup>
+
+                  <p className="text-xs text-muted-foreground">
+                    Sample data shown for illustration. Your workspace displays only the repositories you connect.
+                  </p>
                 </div>
               </div>
-
-              <div className="p-5 space-y-4">
-                <div className="flex items-baseline justify-between">
-                  <p className="font-serif text-xl font-light">
-                    This week&apos;s fix list
-                  </p>
-                  <span className="text-xs font-mono text-muted-foreground">
-                    {sample.tasks.length} open items
-                  </span>
-                </div>
-
-                <ul className="divide-y divide-border border-t border-b border-border">
-                  {sampleTasks.map((task) => (
-                    <li key={task.task_key} className="py-3 space-y-1">
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <SeverityBadge severity={task.severity} />
-                        <span className="text-[11px] font-mono text-muted-foreground">
-                          {task.category.replace('_', ' ')}
-                        </span>
-                      </div>
-                      <p className="text-sm font-medium text-foreground">
-                        {task.title}
-                      </p>
-                      <p className="text-xs font-mono text-muted-foreground">
-                        {task.score_impact}
-                      </p>
-                    </li>
-                  ))}
-                </ul>
-
-                <p className="text-xs text-muted-foreground">
-                  Sample data shown for illustration. Your workspace displays only the repositories you connect.
-                </p>
-              </div>
-            </div>
-          </aside>
+            </aside>
+          </AppSection>
         </div>
       </main>
     </div>
+    </LandingMotionProvider>
   )
 }

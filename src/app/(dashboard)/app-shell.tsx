@@ -25,6 +25,7 @@ import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import ThemeToggle from '@/components/theme-toggle'
 import ScrollToTop from '@/components/scroll-to-top'
 import { AlertsMenu } from '@/components/app/alerts-menu'
+import { APP_EASE } from '@/components/app/motion'
 import { DevPulseLogoMark } from '@/components/landing/hero-illustrations'
 import DashboardNav from './nav'
 
@@ -220,71 +221,85 @@ function AccountMenu({
         </button>
       )}
 
-      {open && (
-        <div
-          ref={menuRef}
-          id={menuId}
-          role="menu"
-          aria-label="Account menu"
-          onKeyDown={handleMenuKeyDown}
-          className={`z-50 border border-border bg-popover text-popover-foreground shadow-sm ${
-            variant === 'sidebar'
-              ? 'absolute bottom-full left-0 right-0 mb-1.5'
-              : 'absolute top-full right-0 mt-1.5 w-60'
-          }`}
-        >
-          {variant === 'header' && (
-            <div className="px-3 py-2.5 border-b border-border">
-              <p className="text-xs font-medium text-foreground truncate">
-                {userLabel}
-              </p>
-            </div>
-          )}
+      <AnimatePresence>
+        {open && (
+          <motion.div
+            ref={menuRef}
+            id={menuId}
+            role="menu"
+            aria-label="Account menu"
+            onKeyDown={handleMenuKeyDown}
+            initial={{
+              opacity: 0,
+              y: variant === 'sidebar' ? 6 : -6,
+              scale: 0.98,
+            }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{
+              opacity: 0,
+              y: variant === 'sidebar' ? 4 : -4,
+              scale: 0.98,
+            }}
+            transition={{ duration: 0.16, ease: APP_EASE }}
+            className={`z-50 border border-border bg-popover text-popover-foreground shadow-sm ${
+              variant === 'sidebar'
+                ? 'absolute bottom-full left-0 right-0 mb-1.5 origin-bottom'
+                : 'absolute top-full right-0 mt-1.5 w-60 origin-top-right'
+            }`}
+          >
+            {variant === 'header' && (
+              <div className="px-3 py-2.5 border-b border-border">
+                <p className="text-xs font-medium text-foreground truncate">
+                  {userLabel}
+                </p>
+              </div>
+            )}
 
-          <div className="py-1">
-            <Link
-              href="/dashboard/profile"
-              role="menuitem"
-              onClick={() => {
-                setOpen(false)
-                onNavigate?.()
-              }}
-              className={itemClass}
-            >
-              <span className="inline-flex items-center gap-2.5">
-                <User className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />
-                Profile
-              </span>
-            </Link>
-
-            <a
-              href={githubAccessUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              role="menuitem"
-              onClick={() => setOpen(false)}
-              className={`relative ${itemClass}`}
-            >
-              <span className="inline-flex items-center gap-2.5">
-                <ExternalLink className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />
-                GitHub access
-              </span>
-              <span className="sr-only">(opens in new tab)</span>
-            </a>
-
-            <div className="my-1 border-t border-border" role="separator" />
-
-            <form action="/auth/signout" method="POST">
-              <button type="submit" role="menuitem" className={itemClass}>
+            <div className="py-1">
+              <Link
+                href="/dashboard/profile"
+                role="menuitem"
+                onClick={() => {
+                  setOpen(false)
+                  onNavigate?.()
+                }}
+                className={itemClass}
+              >
                 <span className="inline-flex items-center gap-2.5">
-                  <LogOut className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />
-                  Sign out
+                  <User className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />
+                  Profile
                 </span>
-              </button>
-            </form>
-          </div>
-        </div>
-      )}
+              </Link>
+
+              <a
+                href={githubAccessUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                role="menuitem"
+                onClick={() => setOpen(false)}
+                className={`relative ${itemClass}`}
+              >
+                <span className="inline-flex items-center gap-2.5">
+                  <ExternalLink className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />
+                  GitHub access
+                </span>
+                <span className="sr-only">(opens in new tab)</span>
+              </a>
+
+              <div className="my-1 border-t border-border" role="separator" />
+
+              <form action="/auth/signout" method="POST">
+                <button type="submit" role="menuitem" className={itemClass}>
+                  <span className="inline-flex items-center gap-2.5">
+                    <LogOut className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />
+                    Sign out
+                  </span>
+                </button>
+              </form>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   )
 }
@@ -416,7 +431,10 @@ export default function AppShell({
                     <X className="h-5 w-5" aria-hidden="true" />
                   </button>
                 </div>
-                <DashboardNav onNavigate={() => setMobileOpen(false)} />
+                <DashboardNav
+                  layoutPrefix="mobile"
+                  onNavigate={() => setMobileOpen(false)}
+                />
                 <div className="p-2.5 border-t border-sidebar-border">
                   <AccountMenu
                     userLabel={userLabel}
@@ -493,7 +511,15 @@ export default function AppShell({
             className="relative flex-1 overflow-y-auto px-4 py-6 sm:px-6 lg:px-8"
           >
             <ScrollToTop />
-            <div className="max-w-6xl mx-auto">{children}</div>
+            <motion.div
+              key={pathname}
+              initial={{ opacity: 0, y: 8 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.24, ease: APP_EASE }}
+              className="max-w-6xl mx-auto"
+            >
+              {children}
+            </motion.div>
           </main>
         </div>
       </div>

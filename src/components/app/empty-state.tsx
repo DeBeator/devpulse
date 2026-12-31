@@ -1,4 +1,8 @@
+'use client'
+
 import type { ReactNode } from 'react'
+import { motion } from 'framer-motion'
+import { APP_EASE, APP_SPRING } from './motion'
 
 interface EmptyStateProps {
   icon?: ReactNode
@@ -27,13 +31,21 @@ export function EmptyState({
             : 'border-border'
 
   return (
-    <div
+    <motion.div
+      initial={{ opacity: 0, y: 10 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.36, ease: APP_EASE }}
       className={`paper-grain border bg-card px-6 py-10 sm:py-12 text-center flex flex-col items-center justify-center gap-3 ${borderClass}`}
     >
       {icon && (
-        <div className="h-10 w-10 border border-border bg-background flex items-center justify-center">
+        <motion.div
+          initial={{ opacity: 0, scale: 0.85 }}
+          animate={{ opacity: 1, scale: 1 }}
+          transition={{ ...APP_SPRING, delay: 0.08 }}
+          className="h-10 w-10 border border-border bg-background flex items-center justify-center"
+        >
           {icon}
-        </div>
+        </motion.div>
       )}
       <div className="space-y-1.5 max-w-md">
         <h3 className="font-serif text-2xl font-light tracking-[-0.015em] text-foreground">
@@ -44,6 +56,6 @@ export function EmptyState({
         </p>
       </div>
       {action && <div className="pt-2">{action}</div>}
-    </div>
+    </motion.div>
   )
 }
