@@ -26,14 +26,14 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
 
   return (
     <div className="relative min-h-screen bg-background text-foreground flex flex-col overflow-x-clip">
-      {/* Subtle blurred brand watermark behind page content */}
+      {/* Large bottom-anchored blurred brand watermark */}
       <div
         aria-hidden="true"
-        className="pointer-events-none select-none absolute inset-0 z-0 overflow-hidden flex items-center justify-center"
+        className="pointer-events-none select-none absolute inset-x-0 bottom-0 z-0 overflow-hidden flex items-end justify-center"
       >
-        <div className="inline-flex items-center gap-4 sm:gap-6 text-foreground opacity-[0.08] dark:opacity-[0.06] blur-[14px] whitespace-nowrap">
-          <DevPulseLogoMark className="h-[clamp(4.5rem,14vw,11rem)] w-[clamp(4.5rem,14vw,11rem)] shrink-0" />
-          <span className="font-serif font-medium tracking-tight leading-none text-[clamp(4.5rem,16vw,13rem)]">
+        <div className="inline-flex items-center gap-[2vw] text-foreground opacity-[0.13] dark:opacity-[0.11] blur-[5px] whitespace-nowrap translate-y-[22%] leading-none">
+          <DevPulseLogoMark className="h-[15.5vw] w-[15.5vw] shrink-0" />
+          <span className="font-serif font-medium tracking-tight leading-none text-[20vw]">
             DevPulse
           </span>
         </div>
