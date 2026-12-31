@@ -246,7 +246,12 @@ export async function POST(request: NextRequest) {
           await processJobBatch(
             createServiceClient(),
             `after-connect-${randomUUID().slice(0, 8)}`,
-            { maxSteps: 5, maxDurationMs: 45_000 }
+            {
+              repositoryId: repository.id,
+              onlyRepository: true,
+              maxSteps: 8,
+              maxDurationMs: 45_000,
+            }
           )
         } catch (err) {
           console.error('Background connect after() failed:', err)
