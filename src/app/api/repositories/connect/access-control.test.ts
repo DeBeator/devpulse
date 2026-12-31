@@ -33,9 +33,13 @@ vi.mock('@/lib/jobs/queue', () => ({
 import { GET as listReposHandler } from '@/app/api/github/repositories/route'
 import { POST as connectRepoHandler } from '@/app/api/repositories/connect/route'
 import { GITHUB_USER_TOKEN_COOKIE } from '@/lib/github/user-installations'
+import { sealGitHubTokenCookie } from '@/lib/github/token-cookie'
 
 describe('Installation repo scoping (1 of 3 repos accessible to user)', () => {
   const INSTALLATION_ID = 55001
+  const USER_ID = 'user-limited'
+  let validCookie: string
+  let staleCookie: string
 
   // Suppose the GitHub App installation has 3 repos (101, 102, 103),
   // but GitHub GET /user/installations/55001/repositories for THIS user returns ONLY repo 101.
@@ -56,8 +60,21 @@ describe('Installation repo scoping (1 of 3 repos accessible to user)', () => {
 
   beforeEach(() => {
     vi.restoreAllMocks()
+    process.env.TOKEN_COOKIE_SECRET = 'test-secret-for-access-control-tests-32b'
+    validCookie = sealGitHubTokenCookie(
+      USER_ID,
+      'ghu_valid_limited_user',
+      'access',
+      3600
+    )!
+    staleCookie = sealGitHubTokenCookie(
+      USER_ID,
+      'ghu_stale_expired_token',
+      'access',
+      3600
+    )!
     mockGetUser.mockResolvedValue({
-      data: { user: { id: 'user-limited' } },
+      data: { user: { id: USER_ID } },
       error: null,
     })
     mockGetSession.mockResolvedValue({
@@ -103,7 +120,7 @@ describe('Installation repo scoping (1 of 3 repos accessible to user)', () => {
   it('lists ONLY the 1 repo the user has access to via GET /user/installations/{id}/repositories', async () => {
     const req = new NextRequest('http://localhost:3000/api/github/repositories', {
       headers: {
-        cookie: `${GITHUB_USER_TOKEN_COOKIE}=ghu_valid_limited_user`,
+        cookie: `${GITHUB_USER_TOKEN_COOKIE}=${validCookie}`,
       },
     })
 
@@ -121,7 +138,7 @@ describe('Installation repo scoping (1 of 3 repos accessible to user)', () => {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          cookie: `${GITHUB_USER_TOKEN_COOKIE}=ghu_valid_limited_user`,
+          cookie: `${GITHUB_USER_TOKEN_COOKIE}=${validCookie}`,
         },
         body: JSON.stringify({
           repository_id: forbiddenRepoId,
@@ -142,7 +159,7 @@ describe('Installation repo scoping (1 of 3 repos accessible to user)', () => {
 
     const req = new NextRequest('http://localhost:3000/api/github/repositories', {
       headers: {
-        cookie: `${GITHUB_USER_TOKEN_COOKIE}=ghu_stale_expired_token`,
+        cookie: `${GITHUB_USER_TOKEN_COOKIE}=${staleCookie}`,
       },
     })
 
