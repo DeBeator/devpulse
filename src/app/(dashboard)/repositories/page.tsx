@@ -1,12 +1,11 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import Link from 'next/link'
 import {
   AlertCircle,
   AlertTriangle,
   Check,
-  Clock,
   ExternalLink,
   GitBranch,
   GitFork,
@@ -23,6 +22,7 @@ import { SectionMarker } from '@/components/app/section-marker'
 import { EmptyState } from '@/components/app/empty-state'
 import { SkeletonRows } from '@/components/app/skeleton-rows'
 import { AppStatePanel, SyncStatusBadge } from '@/components/app/status-badge'
+import { JobProgress } from '@/components/app/job-progress'
 import { formatUtcDateTime } from '@/lib/utils'
 
 export default function RepositoriesPage() {
@@ -35,8 +35,16 @@ export default function RepositoriesPage() {
   const [loading, setLoading] = useState(true)
   const [connecting, setConnecting] = useState<number | null>(null)
   const [syncing, setSyncing] = useState<string | null>(null)
-  const [syncNotice, setSyncNotice] = useState<string | null>(null)
+  const [syncTriggers, setSyncTriggers] = useState<Record<string, number>>({})
   const [error, setError] = useState<string | null>(null)
+
+  const refreshConnectedRepos = useCallback(async () => {
+    const connectedRes = await fetch('/api/repositories', { cache: 'no-store' })
+    if (connectedRes.ok) {
+      const connectedData = await connectedRes.json()
+      setConnectedRepos(connectedData.repositories ?? [])
+    }
+  }, [])
 
   useEffect(() => {
     fetchData()
@@ -108,6 +116,10 @@ export default function RepositoriesPage() {
         const filtered = prev.filter((r) => r.id !== data.repository.id)
         return [data.repository, ...filtered]
       })
+      setSyncTriggers((prev) => ({
+        ...prev,
+        [data.repository.id]: (prev[data.repository.id] ?? 0) + 1,
+      }))
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to connect repository')
     } finally {
@@ -118,7 +130,6 @@ export default function RepositoriesPage() {
   async function syncRepository(repoId: string) {
     try {
       setSyncing(repoId)
-      setSyncNotice(null)
       setError(null)
 
       const res = await fetch(`/api/repositories/${repoId}/sync`, {
@@ -131,19 +142,11 @@ export default function RepositoriesPage() {
         throw new Error(data.error ?? 'Sync failed')
       }
 
-      const connectedRes = await fetch('/api/repositories')
-      if (connectedRes.ok) {
-        const connectedData = await connectedRes.json()
-        setConnectedRepos(connectedData.repositories ?? [])
-      }
-
-      if (data.queued) {
-        setSyncNotice('Sync job queued. Status will update as batches complete.')
-      } else if (data.synced) {
-        setSyncNotice(
-          `Synced ${data.synced.commits} commits, ${data.synced.pull_requests} PRs, ${data.synced.issues} issues, ${data.synced.releases} releases.`
-        )
-      }
+      setSyncTriggers((prev) => ({
+        ...prev,
+        [repoId]: (prev[repoId] ?? 0) + 1,
+      }))
+      await refreshConnectedRepos()
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Sync failed')
     } finally {
@@ -246,15 +249,6 @@ export default function RepositoriesPage() {
         />
       )}
 
-      {syncNotice && (
-        <AppStatePanel
-          tone="info"
-          icon={<Clock className="h-4 w-4 text-status-info" aria-hidden="true" />}
-          title="Sync updated"
-          description={syncNotice}
-        />
-      )}
-
       {/* Connected repositories */}
       <section aria-labelledby="connected-heading" className="space-y-3">
         <div className="space-y-1.5">
@@ -273,63 +267,71 @@ export default function RepositoriesPage() {
         ) : (
           <ul className="border-t border-b border-border divide-y divide-border bg-card">
             {connectedRepos.map((repo) => (
-              <li
-                key={repo.id}
-                className="p-4 flex flex-col md:flex-row md:items-center justify-between gap-4"
-              >
-                <div className="min-w-0 space-y-1">
-                  <div className="flex items-center gap-2.5 flex-wrap">
-                    <Link
-                      href={`/dashboard/${repo.id}`}
-                      className="font-mono text-sm font-medium text-foreground hover:text-status-info hover:underline truncate"
-                    >
-                      {repo.full_name}
-                    </Link>
-                    <SyncStatusBadge status={repo.sync_status} />
+              <li key={repo.id} className="p-4 space-y-3">
+                <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+                  <div className="min-w-0 space-y-1">
+                    <div className="flex items-center gap-2.5 flex-wrap">
+                      <Link
+                        href={`/dashboard/${repo.id}`}
+                        className="font-mono text-sm font-medium text-foreground hover:text-status-info hover:underline truncate"
+                      >
+                        {repo.full_name}
+                      </Link>
+                      <SyncStatusBadge status={repo.sync_status} />
+                    </div>
+                    {repo.description && (
+                      <p className="text-xs text-muted-foreground truncate">
+                        {repo.description}
+                      </p>
+                    )}
+                    <p className="text-xs font-mono text-muted-foreground">
+                      {repo.last_synced_at
+                        ? `Last synced ${formatUtcDateTime(repo.last_synced_at)}`
+                        : 'Not synced yet'}
+                    </p>
+                    {!repo.installation_id && (
+                      <p className="text-xs text-status-warn">
+                        Reinstall GitHub App to continue syncing this repository.
+                      </p>
+                    )}
                   </div>
-                  {repo.description && (
-                    <p className="text-xs text-muted-foreground truncate">
-                      {repo.description}
-                    </p>
-                  )}
-                  <p className="text-xs font-mono text-muted-foreground">
-                    {repo.last_synced_at
-                      ? `Last synced ${formatUtcDateTime(repo.last_synced_at)}`
-                      : 'Not synced yet'}
-                  </p>
-                  {!repo.installation_id && (
-                    <p className="text-xs text-status-warn">
-                      Reinstall GitHub App to continue syncing this repository.
-                    </p>
-                  )}
-                  {repo.sync_status === 'error' && repo.sync_error && (
-                    <p className="text-xs text-status-danger">
-                      Sync error: {repo.sync_error}
-                    </p>
-                  )}
+
+                  <div className="flex items-center gap-2 flex-wrap shrink-0">
+                    <button
+                      type="button"
+                      disabled={syncing === repo.id || !repo.installation_id}
+                      onClick={() => syncRepository(repo.id)}
+                      className="inline-flex items-center justify-center gap-1.5 min-h-[44px] px-3.5 py-2 text-xs font-medium border border-border bg-background text-foreground hover:bg-accent/70 disabled:opacity-50 transition-colors"
+                    >
+                      <RefreshCw
+                        className={`h-3.5 w-3.5 ${syncing === repo.id ? 'animate-spin motion-reduce:animate-none' : ''}`}
+                        aria-hidden="true"
+                      />
+                      {syncing === repo.id ? 'Starting…' : 'Sync'}
+                    </button>
+                    <DisconnectRepoButton
+                      repositoryId={repo.id}
+                      repoFullName={repo.full_name}
+                      onDisconnected={() =>
+                        setConnectedRepos((prev) => prev.filter((r) => r.id !== repo.id))
+                      }
+                    />
+                  </div>
                 </div>
 
-                <div className="flex items-center gap-2 flex-wrap shrink-0">
-                  <button
-                    type="button"
-                    disabled={syncing === repo.id || !repo.installation_id}
-                    onClick={() => syncRepository(repo.id)}
-                    className="inline-flex items-center justify-center gap-1.5 min-h-[44px] px-3.5 py-2 text-xs font-medium border border-border bg-background text-foreground hover:bg-accent/70 disabled:opacity-50 transition-colors"
-                  >
-                    <RefreshCw
-                      className={`h-3.5 w-3.5 ${syncing === repo.id ? 'animate-spin' : ''}`}
-                      aria-hidden="true"
-                    />
-                    {syncing === repo.id ? 'Syncing…' : 'Sync'}
-                  </button>
-                  <DisconnectRepoButton
-                    repositoryId={repo.id}
-                    repoFullName={repo.full_name}
-                    onDisconnected={() =>
-                      setConnectedRepos((prev) => prev.filter((r) => r.id !== repo.id))
-                    }
-                  />
-                </div>
+                <JobProgress
+                  repositoryId={repo.id}
+                  jobType="sync"
+                  compact
+                  initialActive={
+                    repo.sync_status === 'queued' ||
+                    repo.sync_status === 'syncing' ||
+                    repo.sync_status === 'error'
+                  }
+                  triggerCount={syncTriggers[repo.id] ?? 0}
+                  onComplete={refreshConnectedRepos}
+                  onRetry={() => syncRepository(repo.id)}
+                />
               </li>
             ))}
           </ul>

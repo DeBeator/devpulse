@@ -1,3 +1,4 @@
+import { randomUUID } from 'crypto'
 import { createClient } from '@/lib/supabase/server'
 import { createServiceClient } from '@/lib/supabase/service'
 import { isGitHubAppConfigured } from '@/lib/github/app'
@@ -11,8 +12,10 @@ import {
   tryRefreshRequestGitHubToken,
   type RefreshedGitHubTokens,
 } from '@/lib/github/token-cookie'
-import { enqueueJob } from '@/lib/jobs/queue'
-import { NextRequest, NextResponse } from 'next/server'
+import { enqueueJob, processJobBatch } from '@/lib/jobs/queue'
+import { after, NextRequest, NextResponse } from 'next/server'
+
+export const maxDuration = 60
 
 interface ConnectRepositoryBody {
   repository_id: number
@@ -238,6 +241,17 @@ export async function POST(request: NextRequest) {
     try {
       await enqueueJob(serviceClient, repository.id, 'sync')
       await enqueueJob(serviceClient, repository.id, 'scan')
+      after(async () => {
+        try {
+          await processJobBatch(
+            createServiceClient(),
+            `after-connect-${randomUUID().slice(0, 8)}`,
+            { maxSteps: 5, maxDurationMs: 45_000 }
+          )
+        } catch (err) {
+          console.error('Background connect after() failed:', err)
+        }
+      })
     } catch (queueError) {
       console.error('Failed to enqueue initial jobs after connect:', queueError)
     }

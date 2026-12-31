@@ -199,3 +199,25 @@
   background-image: radial-gradient(rgba(255, 240, 224, 0.04) 0.75px, transparent 0.75px);
   background-size: 14px 14px;
 }
+
+@keyframes progress-indeterminate-sweep {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(300%);
+  }
+}
+
+.progress-indeterminate {
+  width: 35%;
+  animation: progress-indeterminate-sweep 1.5s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .progress-indeterminate {
+    width: 45%;
+    transform: translateX(0);
+    animation: none !important;
+  }
+}

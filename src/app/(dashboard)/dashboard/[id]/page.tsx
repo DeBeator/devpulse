@@ -6,9 +6,7 @@ import {
   AlertCircle,
   AlertTriangle,
   BarChart2,
-  Clock,
   GitBranch,
-  Loader2,
   Minus,
   ShieldOff,
   TrendingDown,
@@ -22,6 +20,7 @@ import FixListPanel from './fix-list-panel'
 import ClientReportPanel from './client-report-panel'
 import DisconnectRepoButton from './disconnect-repo-button'
 import SyncRepoButton from './sync-repo-button'
+import RepoSyncProgress from './repo-sync-progress'
 import RepoTabs from './repo-tabs'
 import { parseRepoTab } from './repo-tab-utils'
 import { PageHeader } from '@/components/app/page-header'
@@ -375,11 +374,8 @@ export default async function RepositoryDetailPage({ params, searchParams }: Pro
     openItems: previewOpenItems.slice(0, 12),
   }
 
-  const hasSyncBanners =
-    !repository.installation_id ||
-    repository.sync_status === 'queued' ||
-    repository.sync_status === 'syncing' ||
-    repository.sync_status === 'error'
+  const isSyncActive =
+    repository.sync_status === 'queued' || repository.sync_status === 'syncing'
 
   return (
     <div className="space-y-6">
@@ -434,62 +430,29 @@ export default async function RepositoryDetailPage({ params, searchParams }: Pro
           </>
         }
         banner={
-          hasSyncBanners ? (
-            <>
-              {!repository.installation_id && (
-                <AppStatePanel
-                  tone="warn"
-                  icon={<AlertTriangle className="h-4 w-4 text-status-warn" aria-hidden="true" />}
-                  title="GitHub App installation required"
-                  description="This repository is not linked to an active GitHub App installation. Reinstall the App to resume syncing and secret scans."
-                  action={
-                    <Link
-                      href="/repositories"
-                      className="inline-flex items-center justify-center min-h-[44px] px-4 py-2 text-xs font-medium bg-primary text-primary-foreground hover:opacity-90 transition-opacity"
-                    >
-                      Configure App
-                    </Link>
-                  }
-                />
-              )}
+          <>
+            {!repository.installation_id && (
+              <AppStatePanel
+                tone="warn"
+                icon={<AlertTriangle className="h-4 w-4 text-status-warn" aria-hidden="true" />}
+                title="GitHub App installation required"
+                description="This repository is not linked to an active GitHub App installation. Reinstall the App to resume syncing and secret scans."
+                action={
+                  <Link
+                    href="/repositories"
+                    className="inline-flex items-center justify-center min-h-[44px] px-4 py-2 text-xs font-medium bg-primary text-primary-foreground hover:opacity-90 transition-opacity"
+                  >
+                    Configure App
+                  </Link>
+                }
+              />
+            )}
 
-              {repository.sync_status === 'queued' && (
-                <AppStatePanel
-                  tone="warn"
-                  icon={<Clock className="h-4 w-4 text-status-warn" aria-hidden="true" />}
-                  title="Sync job is queued"
-                  description="The background worker will pick up this repository shortly. You can keep working and refresh in a moment."
-                />
-              )}
-
-              {repository.sync_status === 'syncing' && (
-                <AppStatePanel
-                  tone="info"
-                  icon={<Loader2 className="h-4 w-4 text-status-info animate-spin" aria-hidden="true" />}
-                  title="Syncing repository data"
-                  description="Fetching commits, pull request reviews, issues, releases, and README status from GitHub."
-                />
-              )}
-
-              {repository.sync_status === 'error' && (
-                <AppStatePanel
-                  tone="danger"
-                  icon={<AlertTriangle className="h-4 w-4 text-status-danger" aria-hidden="true" />}
-                  title="Last sync failed"
-                  description={
-                    repository.sync_error ??
-                    'An error occurred while syncing this repository. Try syncing again or check the GitHub App installation.'
-                  }
-                  action={
-                    <SyncRepoButton
-                      repositoryId={id}
-                      disabled={!repository.installation_id}
-                    />
-                  }
-                />
-              )}
-            </>
-          ) : undefined
+            <RepoSyncProgress
+              repositoryId={id}
+              initialActive={isSyncActive || repository.sync_status === 'error'}
+            />
+          </>
         }
       />
 

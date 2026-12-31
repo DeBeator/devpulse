@@ -1,10 +1,10 @@
 'use client'
 
-import { useState } from 'react'
+import { useCallback, useState } from 'react'
+import { useRouter } from 'next/navigation'
 import {
   AlertCircle,
   AlertTriangle,
-  Clock,
   RefreshCw,
   Shield,
   ShieldCheck,
@@ -12,6 +12,7 @@ import {
 import { AppStatePanel, SeverityBadge } from '@/components/app/status-badge'
 import { SectionMarker } from '@/components/app/section-marker'
 import { EmptyState } from '@/components/app/empty-state'
+import { JobProgress } from '@/components/app/job-progress'
 import { formatUtcDateTime } from '@/lib/utils'
 
 interface Finding {
@@ -47,21 +48,26 @@ export default function SecurityPanel({
   const [scans, setScans] = useState<Scan[]>(initialScans)
   const [scanning, setScanning] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [lastResult, setLastResult] = useState<{
-    files_scanned: number
-    findings_count: number
-    security_score: number
-    is_capped: boolean
-    is_partial: boolean
-    cap_reason: string | null
-  } | null>(null)
-  const [queuedNotice, setQueuedNotice] = useState<string | null>(null)
+  const [scanTrigger, setScanTrigger] = useState(0)
+  const router = useRouter()
+
+  const refreshFindings = useCallback(async () => {
+    const findingsRes = await fetch(
+      `/api/repositories/${repositoryId}/security/findings`,
+      { cache: 'no-store' }
+    )
+    if (findingsRes.ok) {
+      const findingsData = await findingsRes.json()
+      setFindings(findingsData.findings ?? [])
+      setScans(findingsData.scans ?? [])
+    }
+    router.refresh()
+  }, [repositoryId, router])
 
   async function runScan() {
     try {
       setScanning(true)
       setError(null)
-      setQueuedNotice(null)
 
       const res = await fetch(
         `/api/repositories/${repositoryId}/security/scan`,
@@ -74,31 +80,7 @@ export default function SecurityPanel({
         throw new Error(data.error ?? 'Scan failed')
       }
 
-      if (data.queued) {
-        setQueuedNotice(
-          data.already_queued
-            ? 'A security scan is already queued or running for this repository.'
-            : 'Security scan queued. Results will appear once the background worker completes.'
-        )
-      } else {
-        setLastResult({
-          files_scanned: data.files_scanned,
-          findings_count: data.findings_count,
-          security_score: data.security_score,
-          is_capped: Boolean(data.is_capped),
-          is_partial: Boolean(data.is_partial),
-          cap_reason: data.cap_reason ?? null,
-        })
-      }
-
-      const findingsRes = await fetch(
-        `/api/repositories/${repositoryId}/security/findings`
-      )
-      if (findingsRes.ok) {
-        const findingsData = await findingsRes.json()
-        setFindings(findingsData.findings)
-        setScans(findingsData.scans)
-      }
+      setScanTrigger((n) => n + 1)
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Scan failed')
     } finally {
@@ -108,8 +90,8 @@ export default function SecurityPanel({
 
   const lastScan = scans[0]
   const showCappedBanner =
-    lastResult?.is_partial || lastScan?.is_capped || lastScan?.status === 'partial'
-  const capReason = lastResult?.cap_reason ?? lastScan?.cap_reason
+    lastScan?.is_capped || lastScan?.status === 'partial'
+  const capReason = lastScan?.cap_reason
 
   return (
     <div className="space-y-5">
@@ -121,7 +103,7 @@ export default function SecurityPanel({
               ? 'No open secret findings'
               : `${findings.length} open secret finding${findings.length > 1 ? 's' : ''}`}
           </h2>
-          {lastScan && !lastResult && (
+          {lastScan && (
             <p className="text-xs font-mono text-muted-foreground">
               Last scan:{' '}
               {lastScan.completed_at
@@ -139,10 +121,19 @@ export default function SecurityPanel({
           disabled={scanning}
           className="inline-flex items-center justify-center gap-1.5 min-h-[44px] px-4 py-2 text-xs font-medium border border-border bg-card text-foreground hover:bg-accent/70 disabled:opacity-50 transition-colors self-start sm:self-auto shrink-0"
         >
-          <RefreshCw className={`h-3.5 w-3.5 ${scanning ? 'animate-spin' : ''}`} aria-hidden="true" />
-          {scanning ? 'Scanning…' : 'Run Scan'}
+          <RefreshCw className={`h-3.5 w-3.5 ${scanning ? 'animate-spin motion-reduce:animate-none' : ''}`} aria-hidden="true" />
+          {scanning ? 'Starting…' : 'Run Scan'}
         </button>
       </div>
+
+      <JobProgress
+        repositoryId={repositoryId}
+        jobType="scan"
+        initialActive={lastScan?.status === 'running'}
+        triggerCount={scanTrigger}
+        onComplete={refreshFindings}
+        onRetry={runScan}
+      />
 
       {showCappedBanner && (
         <AppStatePanel
@@ -150,24 +141,6 @@ export default function SecurityPanel({
           icon={<AlertTriangle className="h-4 w-4 text-status-warn" aria-hidden="true" />}
           title="Partial scan — coverage was capped"
           description={`${capReason ?? 'Some files were skipped due to file count or size limits.'} Existing open findings were preserved until a complete scan runs.`}
-        />
-      )}
-
-      {queuedNotice && (
-        <AppStatePanel
-          tone="info"
-          icon={<Clock className="h-4 w-4 text-status-info" aria-hidden="true" />}
-          title="Scan queued"
-          description={queuedNotice}
-        />
-      )}
-
-      {lastResult && (
-        <AppStatePanel
-          tone={lastResult.is_partial ? 'warn' : 'good'}
-          icon={<ShieldCheck className="h-4 w-4 text-status-good" aria-hidden="true" />}
-          title={lastResult.is_partial ? 'Partial scan finished' : 'Scan complete'}
-          description={`${lastResult.files_scanned} files scanned · ${lastResult.findings_count} finding${lastResult.findings_count !== 1 ? 's' : ''} · Security score: ${lastResult.security_score}/100`}
         />
       )}
 
