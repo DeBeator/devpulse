@@ -1,4 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
+import { classifyTaskForReport } from '@/lib/tasks/snooze'
 import {
   buildMonthlyClientReportSnapshot,
   getPeriodBounds,
@@ -66,9 +67,9 @@ export async function loadClientMonthlySnapshot(
       .order('calculated_at', { ascending: false }),
     supabase
       .from('fix_tasks')
-      .select('repository_id, severity, category, title')
+      .select('repository_id, severity, category, title, status, snoozed_until')
       .in('repository_id', repoIds)
-      .eq('status', 'open'),
+      .in('status', ['open', 'snoozed']),
     supabase
       .from('fix_tasks')
       .select('repository_id, severity, category, title, resolved_at')
@@ -151,11 +152,21 @@ export async function loadClientMonthlySnapshot(
       scores: selectedScores,
       openTasks: (openTasksRes.data ?? [])
         .filter((t) => t.repository_id === repo.id)
-        .map((t) => ({
-          severity: t.severity as 'critical' | 'high' | 'medium' | 'low',
-          category: t.category,
-          title: t.title,
-        })),
+        .flatMap((t) => {
+          const { included, deferred } = classifyTaskForReport(
+            t.status ?? 'open',
+            t.snoozed_until
+          )
+          if (!included) return []
+          return [
+            {
+              severity: t.severity as 'critical' | 'high' | 'medium' | 'low',
+              category: t.category,
+              title: t.title,
+              ...(deferred ? { deferred: true } : {}),
+            },
+          ]
+        }),
       doneTasksInPeriod: (doneTasksRes.data ?? [])
         .filter((t) => t.repository_id === repo.id && Boolean(t.resolved_at))
         .map((t) => ({

@@ -117,3 +117,20 @@ export interface ReportBranding {
   businessName: string | null
   businessLogoDataUrl: string | null
 }
+
+const SAFE_LOGO_DATA_URL_RE =
+  /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/
+const MAX_LOGO_DATA_URL_LENGTH = Math.ceil((MAX_LOGO_BYTES * 4) / 3) + 64
+
+/**
+ * Strictly validates a stored logo URL before rendering in an <img> tag.
+ * Rejects SVG, HTML, javascript:, external URLs, or oversized payloads.
+ */
+export function getSafeLogoDataUrl(
+  url: string | null | undefined
+): string | null {
+  if (typeof url !== 'string') return null
+  if (url.length === 0 || url.length > MAX_LOGO_DATA_URL_LENGTH) return null
+  if (!SAFE_LOGO_DATA_URL_RE.test(url)) return null
+  return url
+}

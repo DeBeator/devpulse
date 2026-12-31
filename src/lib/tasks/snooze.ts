@@ -75,3 +75,34 @@ export function isSnoozeExpired(
   if (Number.isNaN(parsed.getTime())) return true
   return parsed.getTime() <= now.getTime()
 }
+
+/**
+ * Resolves a task's effective status, treating expired snoozes as 'open'.
+ */
+export function getEffectiveTaskStatus(
+  status: string,
+  snoozedUntil: string | null | undefined,
+  now: Date = new Date()
+): 'open' | 'done' | 'dismissed' | 'snoozed' {
+  if (status === 'snoozed') {
+    return isSnoozeExpired(status, snoozedUntil, now) ? 'open' : 'snoozed'
+  }
+  if (status === 'done' || status === 'dismissed') return status
+  return 'open'
+}
+
+/**
+ * Determines whether a task counts as open in reports and digests, and whether
+ * it should be labelled "Deferred" (active snooze). Expired snoozes count as
+ * regular open tasks (deferred: false).
+ */
+export function classifyTaskForReport(
+  status: string,
+  snoozedUntil: string | null | undefined,
+  now: Date = new Date()
+): { included: boolean; deferred: boolean } {
+  const effective = getEffectiveTaskStatus(status, snoozedUntil, now)
+  if (effective === 'open') return { included: true, deferred: false }
+  if (effective === 'snoozed') return { included: true, deferred: true }
+  return { included: false, deferred: false }
+}

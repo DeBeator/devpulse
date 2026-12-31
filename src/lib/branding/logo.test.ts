@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  getSafeLogoDataUrl,
   MAX_LOGO_BYTES,
   sanitizeBusinessName,
   sanitizeReportExpiryDays,
@@ -62,5 +63,28 @@ describe('business logo validation', () => {
     expect(sanitizeReportExpiryDays(91)).toBeNull()
     expect(sanitizeReportExpiryDays(14.5)).toBeNull()
     expect(sanitizeReportExpiryDays('abc')).toBeNull()
+  })
+
+  it('rejects non-image data URLs when rendering a logo', () => {
+    expect(getSafeLogoDataUrl('data:image/png;base64,iVBORw0KGgo=')).toBe(
+      'data:image/png;base64,iVBORw0KGgo='
+    )
+    expect(getSafeLogoDataUrl('data:image/jpeg;base64,/9j/4AAQ')).toBe(
+      'data:image/jpeg;base64,/9j/4AAQ'
+    )
+    expect(getSafeLogoDataUrl('data:image/webp;base64,UklGRg==')).toBe(
+      'data:image/webp;base64,UklGRg=='
+    )
+
+    expect(
+      getSafeLogoDataUrl('data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=')
+    ).toBeNull()
+    expect(
+      getSafeLogoDataUrl('data:text/html;base64,PHNjcmlwdD5hbGVydCgxKTwvc2NyaXB0Pg==')
+    ).toBeNull()
+    expect(getSafeLogoDataUrl('javascript:alert(1)')).toBeNull()
+    expect(getSafeLogoDataUrl('https://evil.example/logo.png')).toBeNull()
+    expect(getSafeLogoDataUrl('')).toBeNull()
+    expect(getSafeLogoDataUrl(null)).toBeNull()
   })
 })

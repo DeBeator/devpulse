@@ -5,6 +5,12 @@
 --     run on the server with service_role after verifying auth.uid() ownership.
 
 -- 1. Account preferences & client report branding on profiles
+--    Lock down profiles so browser clients cannot UPDATE/INSERT/DELETE directly;
+--    all profile writes happen on the server with service_role after auth.uid() checks.
+DROP POLICY IF EXISTS "Users can update own profile" ON public.profiles;
+DROP POLICY IF EXISTS "Users can insert own profile" ON public.profiles;
+DROP POLICY IF EXISTS "Users can delete own profile" ON public.profiles;
+
 ALTER TABLE public.profiles
   ADD COLUMN IF NOT EXISTS default_report_expiry_days INTEGER NOT NULL DEFAULT 14;
 

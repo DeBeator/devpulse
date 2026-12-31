@@ -27,6 +27,7 @@ import { PageHeader } from '@/components/app/page-header'
 import { SectionMarker } from '@/components/app/section-marker'
 import { ConfirmPanel } from '@/components/app/confirm-panel'
 import { AppStatePanel } from '@/components/app/status-badge'
+import { getSafeLogoDataUrl } from '@/lib/branding/logo'
 
 interface InstallationSummary {
   installation_id: number
@@ -515,11 +516,11 @@ export default function SettingsPage() {
           )}
 
           <div className="flex flex-wrap items-center gap-4">
-            {logoDataUrl ? (
+            {getSafeLogoDataUrl(logoDataUrl) ? (
               <div className="border border-border bg-background p-2 flex items-center justify-center">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img
-                  src={logoDataUrl}
+                  src={getSafeLogoDataUrl(logoDataUrl) ?? undefined}
                   alt="Business logo preview"
                   className="h-10 w-auto max-w-[160px] object-contain"
                 />

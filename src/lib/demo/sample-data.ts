@@ -25,6 +25,7 @@ export interface ClientReportData {
     severity: 'critical' | 'high' | 'medium' | 'low'
     category: string
     summary: string
+    deferred?: boolean
   }>
 }
 

@@ -27,6 +27,7 @@ export interface MonthlyOpenItem {
   severity: 'critical' | 'high' | 'medium' | 'low'
   category: string
   summary: string
+  deferred?: boolean
 }
 
 export interface MonthlyRepoCounts {
@@ -94,6 +95,7 @@ export interface RepoMonthlySourceData {
     severity: 'critical' | 'high' | 'medium' | 'low'
     category: string
     title: string
+    deferred?: boolean
   }>
   doneTasksInPeriod: Array<{
     severity: 'critical' | 'high' | 'medium' | 'low'
@@ -331,6 +333,7 @@ export function buildMonthlyClientReportSnapshot(input: {
         severity: task.severity,
         category: task.category.replace('_', ' '),
         summary: task.title,
+        ...(task.deferred ? { deferred: true } : {}),
       })
     }
     const hiddenOpenTasks = Math.max(0, openTasksCount - shownOpenTasks.length)
