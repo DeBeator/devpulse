@@ -35,7 +35,7 @@ import {
 } from '@/components/app/status-badge'
 import type { ClientReportData } from '@/lib/demo/sample-data'
 import { TASK_SEVERITY_ORDER, type TaskSeverity } from '@/lib/tasks/builder'
-import { GITHUB_USER_TOKEN_COOKIE } from '@/lib/github/user-installations'
+import { readGitHubAccessTokenFromCookies } from '@/lib/github/token-cookie'
 import { enforceUserRepoAccess } from '@/lib/github/repo-access'
 import { formatUtcDateTime } from '@/lib/utils'
 
@@ -175,10 +175,11 @@ export default async function RepositoryDetailPage({ params, searchParams }: Pro
     supabase.auth.getSession(),
     cookies(),
   ])
-  const userToken =
-    sessionRes.data.session?.provider_token ??
-    cookieStore.get(GITHUB_USER_TOKEN_COOKIE)?.value ??
-    null
+  const userToken = readGitHubAccessTokenFromCookies(
+    cookieStore,
+    user.id,
+    sessionRes.data.session?.provider_token
+  )
 
   const serviceClient = createServiceClient()
   const accessCheck = await enforceUserRepoAccess(

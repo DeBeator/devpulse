@@ -5,6 +5,10 @@ import {
   getGitHubUserToken,
   verifyUserCanAccessInstallation,
 } from '@/lib/github/user-installations'
+import {
+  setGitHubTokenCookies,
+  tryRefreshRequestGitHubToken,
+} from '@/lib/github/token-cookie'
 import { NextRequest, NextResponse } from 'next/server'
 
 /**
@@ -43,7 +47,13 @@ export async function GET(request: NextRequest) {
   const {
     data: { session },
   } = await supabase.auth.getSession()
-  const userToken = getGitHubUserToken(request, session?.provider_token)
+  let userToken = getGitHubUserToken(request, user.id, session?.provider_token)
+  let refreshedTokens = null
+
+  if (!userToken) {
+    refreshedTokens = await tryRefreshRequestGitHubToken(request, user.id)
+    userToken = refreshedTokens?.accessToken ?? null
+  }
 
   if (!userToken) {
     // Re-authenticate with GitHub to obtain a fresh user token for GET /user/installations
@@ -88,7 +98,16 @@ export async function GET(request: NextRequest) {
       )
     }
 
-    return NextResponse.redirect(`${origin}/repositories?installed=1`)
+    const redirectRes = NextResponse.redirect(`${origin}/repositories?installed=1`)
+    if (refreshedTokens) {
+      setGitHubTokenCookies(redirectRes, user.id, {
+        accessToken: refreshedTokens.accessToken,
+        accessTtlSeconds: refreshedTokens.accessExpiresIn,
+        refreshToken: refreshedTokens.refreshToken,
+        refreshTtlSeconds: refreshedTokens.refreshExpiresIn,
+      })
+    }
+    return redirectRes
   } catch (err) {
     console.error('Installation verification failed:', err)
     return NextResponse.redirect(`${origin}/repositories?error=invalid_installation`)

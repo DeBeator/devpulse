@@ -1,7 +1,7 @@
 import { createClient } from '@/lib/supabase/server'
 import { createServiceClient } from '@/lib/supabase/service'
 import { sanitizeRedirectPath } from '@/lib/auth/redirect'
-import { GITHUB_USER_TOKEN_COOKIE } from '@/lib/github/user-installations'
+import { setGitHubTokenCookies } from '@/lib/github/token-cookie'
 import { NextRequest, NextResponse } from 'next/server'
 
 export async function GET(request: NextRequest) {
@@ -76,18 +76,11 @@ export async function GET(request: NextRequest) {
 
       const response = NextResponse.redirect(`${origin}${next}`)
 
-      if (data.session.provider_token) {
-        response.cookies.set(
-          GITHUB_USER_TOKEN_COOKIE,
-          data.session.provider_token,
-          {
-            httpOnly: true,
-            secure: process.env.NODE_ENV === 'production',
-            sameSite: 'lax',
-            path: '/',
-            maxAge: 60 * 60, // 1 hour
-          }
-        )
+      if (user && (data.session.provider_token || data.session.provider_refresh_token)) {
+        setGitHubTokenCookies(response, user.id, {
+          accessToken: data.session.provider_token,
+          refreshToken: data.session.provider_refresh_token,
+        })
       }
 
       return response
