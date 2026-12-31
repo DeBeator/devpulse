@@ -1,4 +1,3 @@
-import type { Octokit } from '@octokit/rest'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { getInstallationOctokit, isGitHubAppConfigured } from '@/lib/github/app'
 import {
@@ -18,10 +17,6 @@ import {
 
 export type JobType = 'sync' | 'scan'
 
-export const DEFAULT_LOCK_TIMEOUT_SECONDS = 120
-export const DEFAULT_BATCH_MAX_STEPS = 8
-export const DEFAULT_BATCH_MAX_DURATION_MS = 45_000
-
 export interface SyncJobRecord {
   id: string
   repository_id: string
@@ -34,34 +29,6 @@ export interface SyncJobRecord {
   locked_by: string | null
   cursor: Record<string, unknown>
   error: string | null
-}
-
-/**
- * Returns true if a job is currently eligible to be claimed by a worker:
- * either pending and due (`next_run_at <= now`), or running with a stale lock.
- */
-export function isJobClaimable(
-  job: {
-    status: string
-    next_run_at?: string | null
-    locked_at?: string | null
-  } | null,
-  nowMs: number = Date.now(),
-  lockTimeoutSeconds: number = DEFAULT_LOCK_TIMEOUT_SECONDS
-): boolean {
-  if (!job) return false
-  if (job.status === 'pending') {
-    if (!job.next_run_at) return true
-    const nextRunMs = new Date(job.next_run_at).getTime()
-    return Number.isNaN(nextRunMs) || nextRunMs <= nowMs
-  }
-  if (job.status === 'running' && job.locked_at) {
-    const lockedMs = new Date(job.locked_at).getTime()
-    if (!Number.isNaN(lockedMs)) {
-      return lockedMs < nowMs - lockTimeoutSeconds * 1000
-    }
-  }
-  return false
 }
 
 /**
@@ -89,26 +56,6 @@ export function extractRateLimitReset(err: unknown): number | null {
     if (!Number.isNaN(parsed)) return parsed
   }
   return null
-}
-
-function logJobStep(payload: {
-  jobId: string
-  repositoryId: string
-  jobType: JobType
-  step: string
-  outcome: 'completed' | 'next_step' | 'rate_limited' | 'retry' | 'failed'
-  durationMs: number
-  attempts: number
-  error?: string | null
-}) {
-  // Never log secrets, tokens, or authorization headers
-  console.info(
-    JSON.stringify({
-      event: 'sync_job_step',
-      ...payload,
-      error: payload.error ? payload.error.slice(0, 200) : undefined,
-    })
-  )
 }
 
 /**
@@ -161,20 +108,14 @@ export async function enqueueJob(
 
 type SyncStep = 'commits' | 'pull_requests' | 'issues' | 'releases_and_meta'
 
-interface BatchCache {
-  octokitByInstallation: Map<number, Octokit>
-  rateLimitChecked: Set<number>
-}
-
 /**
  * Execute one resumable step of a claimed job. Returns `done: false` if more
- * steps remain and should be resumed on the next loop iteration or worker tick.
+ * steps remain and should be resumed on the next worker tick.
  */
 async function executeJobStep(
   supabase: SupabaseClient,
-  job: SyncJobRecord,
-  cache: BatchCache
-): Promise<{ done: boolean; nextCursor?: Record<string, unknown>; rateLimited?: boolean }> {
+  job: SyncJobRecord
+): Promise<{ done: boolean; nextCursor?: Record<string, unknown> }> {
   const { data: repository, error: repoErr } = await supabase
     .from('repositories')
     .select('id, user_id, full_name, installation_id, last_synced_at')
@@ -198,32 +139,25 @@ async function executeJobStep(
     throw new Error(`Invalid repository full_name: ${repository.full_name}`)
   }
 
-  let octokit = cache.octokitByInstallation.get(repository.installation_id)
-  if (!octokit) {
-    octokit = await getInstallationOctokit(repository.installation_id)
-    cache.octokitByInstallation.set(repository.installation_id, octokit)
-  }
+  const octokit = await getInstallationOctokit(repository.installation_id)
 
-  // Check rate limit once per installation per batch
-  if (!cache.rateLimitChecked.has(repository.installation_id)) {
-    const rateLimit = await octokit.rateLimit.get().catch(() => null)
-    cache.rateLimitChecked.add(repository.installation_id)
-    const remaining = rateLimit?.data?.resources?.core?.remaining ?? 5000
-    if (remaining < 50) {
-      const resetAt = rateLimit?.data?.resources?.core?.reset
-      const waitMs = resetAt ? Math.max(60_000, resetAt * 1000 - Date.now() + 10_000) : 300_000
-      await supabase
-        .from('sync_jobs')
-        .update({
-          status: 'pending',
-          locked_at: null,
-          locked_by: null,
-          next_run_at: new Date(Date.now() + waitMs).toISOString(),
-          error: 'Deferred due to GitHub rate limit',
-        })
-        .eq('id', job.id)
-      return { done: false, rateLimited: true }
-    }
+  // Check rate limit before making calls
+  const rateLimit = await octokit.rateLimit.get().catch(() => null)
+  const remaining = rateLimit?.data?.resources?.core?.remaining ?? 5000
+  if (remaining < 50) {
+    const resetAt = rateLimit?.data?.resources?.core?.reset
+    const waitMs = resetAt ? Math.max(60_000, resetAt * 1000 - Date.now() + 10_000) : 300_000
+    await supabase
+      .from('sync_jobs')
+      .update({
+        status: 'pending',
+        locked_at: null,
+        locked_by: null,
+        next_run_at: new Date(Date.now() + waitMs).toISOString(),
+        error: 'Deferred due to GitHub rate limit',
+      })
+      .eq('id', job.id)
+    return { done: false }
   }
 
   if (job.job_type === 'scan') {
@@ -319,8 +253,6 @@ async function executeJobStep(
 
   // Resumable incremental sync steps
   const step = ((job.cursor?.step as SyncStep) || 'commits') as SyncStep
-  const isFirstSync = !repository.last_synced_at
-
   await supabase
     .from('repositories')
     .update({ sync_status: 'syncing', sync_error: null })
@@ -335,13 +267,7 @@ async function executeJobStep(
   const sinceIso = sinceDate.toISOString()
 
   if (step === 'commits') {
-    const commits = await syncCommits(
-      octokit,
-      owner,
-      repo,
-      sinceIso,
-      isFirstSync ? 2 : 3
-    )
+    const commits = await syncCommits(octokit, owner, repo, sinceIso, 3)
     if (commits.length > 0) {
       const { error } = await supabase.from('commits').upsert(
         commits.map((c) => ({ ...c, repository_id: repository.id })),
@@ -353,14 +279,7 @@ async function executeJobStep(
   }
 
   if (step === 'pull_requests') {
-    // Use smaller page sizes on first sync so GraphQL stays fast and avoids timeouts
-    const prs = await syncPullRequests(
-      octokit,
-      owner,
-      repo,
-      isFirstSync ? 2 : 3,
-      isFirstSync ? 30 : 40
-    )
+    const prs = await syncPullRequests(octokit, owner, repo, 3)
     if (prs.length > 0) {
       const { error } = await supabase.from('pull_requests').upsert(
         prs.map((pr) => ({ ...pr, repository_id: repository.id })),
@@ -377,7 +296,7 @@ async function executeJobStep(
       owner,
       repo,
       repository.last_synced_at ? sinceIso : undefined,
-      isFirstSync ? 2 : 3
+      3
     )
     if (issues.length > 0) {
       const { error } = await supabase.from('issues').upsert(
@@ -393,38 +312,27 @@ async function executeJobStep(
     return { done: false, nextCursor: { step: 'releases_and_meta' } }
   }
 
-  // Final step: fetch releases, contributors, and README check in parallel
+  // Final step: releases, contributors, README check
   const [releases, contributors, hasReadme] = await Promise.all([
-    syncReleases(octokit, owner, repo, isFirstSync ? 2 : 3),
+    syncReleases(octokit, owner, repo, 3),
     syncContributors(octokit, owner, repo),
     checkHasReadme(octokit, owner, repo),
   ])
 
-  // Upsert releases and contributors in parallel
-  const [releasesErr, contributorsErr] = await Promise.all([
-    releases.length > 0
-      ? supabase
-          .from('releases')
-          .upsert(
-            releases.map((r) => ({ ...r, repository_id: repository.id })),
-            { onConflict: 'repository_id,github_id' }
-          )
-          .then((r) => r.error)
-      : Promise.resolve(null),
-    contributors.length > 0
-      ? supabase
-          .from('contributors')
-          .upsert(
-            contributors.map((c) => ({ ...c, repository_id: repository.id })),
-            { onConflict: 'repository_id,github_login' }
-          )
-          .then((r) => r.error)
-      : Promise.resolve(null),
-  ])
+  if (releases.length > 0) {
+    const { error } = await supabase.from('releases').upsert(
+      releases.map((r) => ({ ...r, repository_id: repository.id })),
+      { onConflict: 'repository_id,github_id' }
+    )
+    if (error) throw new Error(`Releases upsert failed: ${error.message}`)
+  }
 
-  if (releasesErr) throw new Error(`Releases upsert failed: ${releasesErr.message}`)
-  if (contributorsErr) {
-    throw new Error(`Contributors upsert failed: ${contributorsErr.message}`)
+  if (contributors.length > 0) {
+    const { error } = await supabase.from('contributors').upsert(
+      contributors.map((c) => ({ ...c, repository_id: repository.id })),
+      { onConflict: 'repository_id,github_login' }
+    )
+    if (error) throw new Error(`Contributors upsert failed: ${error.message}`)
   }
 
   const { error: finishErr } = await supabase
@@ -444,76 +352,17 @@ async function executeJobStep(
   return { done: true }
 }
 
-async function claimNextJob(
-  supabase: SupabaseClient,
-  workerId: string,
-  lockTimeoutSeconds: number,
-  repositoryId?: string,
-  onlyRepository?: boolean
-): Promise<SyncJobRecord | undefined> {
-  const args: Record<string, unknown> = {
-    p_worker_id: workerId,
-    p_lock_timeout_seconds: lockTimeoutSeconds,
-  }
-  if (repositoryId) {
-    args.p_repository_id = repositoryId
-    args.p_only_repository = Boolean(onlyRepository)
-  }
-
-  let { data: claimed, error: claimErr } = await supabase.rpc(
-    'claim_next_sync_job',
-    args
-  )
-
-  // Backward compatibility if migration 016 (4-arg RPC) has not been applied yet
-  if (
-    claimErr &&
-    repositoryId &&
-    /function.*claim_next_sync_job|PGRST202|42883/i.test(
-      `${claimErr.code ?? ''} ${claimErr.message ?? ''}`
-    )
-  ) {
-    const fallback = await supabase.rpc('claim_next_sync_job', {
-      p_worker_id: workerId,
-      p_lock_timeout_seconds: lockTimeoutSeconds,
-    })
-    claimed = fallback.data
-    claimErr = fallback.error
-  }
-
-  if (claimErr) {
-    throw new Error(`Failed to claim sync job: ${claimErr.message}`)
-  }
-
-  return Array.isArray(claimed) ? (claimed[0] as SyncJobRecord | undefined) : undefined
-}
-
 /**
  * Claim and process a bounded batch of jobs within serverless function limits.
- * When `repositoryId` is provided, prioritizes (or restricts to) that repository
- * and continues until its job completes or the time budget is reached.
  */
 export async function processJobBatch(
   supabase: SupabaseClient,
   workerId: string,
-  options?: {
-    repositoryId?: string
-    onlyRepository?: boolean
-    maxSteps?: number
-    maxDurationMs?: number
-    lockTimeoutSeconds?: number
-  }
+  options?: { maxSteps?: number; maxDurationMs?: number }
 ): Promise<{ processed: number; completed: number; requeued: number; failed: number }> {
-  const maxSteps = options?.maxSteps ?? DEFAULT_BATCH_MAX_STEPS
-  const maxDurationMs = options?.maxDurationMs ?? DEFAULT_BATCH_MAX_DURATION_MS
-  const lockTimeoutSeconds =
-    options?.lockTimeoutSeconds ?? DEFAULT_LOCK_TIMEOUT_SECONDS
+  const maxSteps = options?.maxSteps ?? 4
+  const maxDurationMs = options?.maxDurationMs ?? 20_000
   const startedAt = Date.now()
-
-  const cache: BatchCache = {
-    octokitByInstallation: new Map(),
-    rateLimitChecked: new Set(),
-  }
 
   let processed = 0
   let completed = 0
@@ -521,23 +370,22 @@ export async function processJobBatch(
   let failed = 0
 
   while (processed < maxSteps && Date.now() - startedAt < maxDurationMs) {
-    const job = await claimNextJob(
-      supabase,
-      workerId,
-      lockTimeoutSeconds,
-      options?.repositoryId,
-      options?.onlyRepository
+    const { data: claimed, error: claimErr } = await supabase.rpc(
+      'claim_next_sync_job',
+      { p_worker_id: workerId, p_lock_timeout_seconds: 180 }
     )
+
+    if (claimErr) {
+      throw new Error(`Failed to claim sync job: ${claimErr.message}`)
+    }
+
+    const job = Array.isArray(claimed) ? (claimed[0] as SyncJobRecord | undefined) : undefined
     if (!job) break
 
     processed++
-    const stepStartedAt = Date.now()
-    const stepName =
-      typeof job.cursor?.step === 'string' ? job.cursor.step : job.job_type
 
     try {
-      const outcome = await executeJobStep(supabase, job, cache)
-      const durationMs = Date.now() - stepStartedAt
+      const outcome = await executeJobStep(supabase, job)
 
       if (outcome.done) {
         await supabase
@@ -551,15 +399,6 @@ export async function processJobBatch(
           })
           .eq('id', job.id)
         completed++
-        logJobStep({
-          jobId: job.id,
-          repositoryId: job.repository_id,
-          jobType: job.job_type,
-          step: stepName,
-          outcome: 'completed',
-          durationMs,
-          attempts: job.attempts,
-        })
       } else if (outcome.nextCursor) {
         // Re-queue immediately for the next step without counting as a retry failure
         await supabase
@@ -574,29 +413,10 @@ export async function processJobBatch(
           })
           .eq('id', job.id)
         requeued++
-        logJobStep({
-          jobId: job.id,
-          repositoryId: job.repository_id,
-          jobType: job.job_type,
-          step: stepName,
-          outcome: 'next_step',
-          durationMs,
-          attempts: job.attempts,
-        })
       } else {
         requeued++
-        logJobStep({
-          jobId: job.id,
-          repositoryId: job.repository_id,
-          jobType: job.job_type,
-          step: stepName,
-          outcome: outcome.rateLimited ? 'rate_limited' : 'next_step',
-          durationMs,
-          attempts: job.attempts,
-        })
       }
     } catch (err) {
-      const durationMs = Date.now() - stepStartedAt
       const message = err instanceof Error ? err.message : 'Job failed'
       const rateLimitReset = extractRateLimitReset(err)
       const exhausted = job.attempts >= job.max_attempts
@@ -620,16 +440,6 @@ export async function processJobBatch(
             .eq('id', job.repository_id)
         }
         failed++
-        logJobStep({
-          jobId: job.id,
-          repositoryId: job.repository_id,
-          jobType: job.job_type,
-          step: stepName,
-          outcome: 'failed',
-          durationMs,
-          attempts: job.attempts,
-          error: message,
-        })
       } else {
         const nextRunMs = rateLimitReset
           ? Math.max(60_000, rateLimitReset * 1000 - Date.now() + 10_000)
@@ -646,16 +456,6 @@ export async function processJobBatch(
           })
           .eq('id', job.id)
         requeued++
-        logJobStep({
-          jobId: job.id,
-          repositoryId: job.repository_id,
-          jobType: job.job_type,
-          step: stepName,
-          outcome: rateLimitReset ? 'rate_limited' : 'retry',
-          durationMs,
-          attempts: job.attempts,
-          error: message,
-        })
       }
     }
   }

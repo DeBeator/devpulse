@@ -9,8 +9,6 @@ import {
 import { enqueueJob, processJobBatch } from '@/lib/jobs/queue'
 import { NextResponse } from 'next/server'
 
-export const maxDuration = 60
-
 function verifyCronAuth(authHeader: string | null, secret: string | undefined): boolean {
   if (!secret || !authHeader) return false
   const expected = `Bearer ${secret}`
@@ -125,8 +123,8 @@ export async function GET(request: Request) {
   }
 
   const batch = await processJobBatch(supabase, `cron-${Date.now()}`, {
-    maxSteps: 8,
-    maxDurationMs: 45_000,
+    maxSteps: 4,
+    maxDurationMs: 20_000,
   })
 
   return NextResponse.json({

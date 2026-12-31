@@ -3,8 +3,6 @@ import { createServiceClient } from '@/lib/supabase/service'
 import { processJobBatch } from '@/lib/jobs/queue'
 import { NextResponse } from 'next/server'
 
-export const maxDuration = 60
-
 function verifySecret(authHeader: string | null, secret: string | undefined): boolean {
   if (!secret || !authHeader) return false
   const expected = `Bearer ${secret}`
@@ -28,8 +26,8 @@ async function handleWorker(request: Request) {
     const supabase = createServiceClient()
     const workerId = `worker-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
     const summary = await processJobBatch(supabase, workerId, {
-      maxSteps: 8,
-      maxDurationMs: 45_000,
+      maxSteps: 4,
+      maxDurationMs: 20_000,
     })
     return NextResponse.json({ ok: true, ...summary })
   } catch (err) {

@@ -56,29 +56,6 @@ export interface SyncContributor {
 }
 
 const DEFAULT_MAX_PAGES = 5
-const GRAPHQL_PR_PAGE_SIZE = 40
-const REST_PR_HYDRATE_LIMIT = 20
-const REST_PR_HYDRATE_CONCURRENCY = 5
-
-function logSyncFallback(
-  entity: 'commits' | 'pull_requests',
-  owner: string,
-  repo: string,
-  durationMs: number,
-  err: unknown
-) {
-  const e = err as { status?: number; name?: string } | null
-  console.info(
-    JSON.stringify({
-      event: 'github_sync_graphql_fallback_rest',
-      entity,
-      repository: `${owner}/${repo}`,
-      durationMs,
-      status: typeof e?.status === 'number' ? e.status : null,
-      errorType: typeof e?.name === 'string' ? e.name : 'unknown',
-    })
-  )
-}
 
 export async function checkHasReadme(
   octokit: Octokit,
@@ -132,7 +109,6 @@ export async function syncCommits(
   since?: string,
   maxPages = DEFAULT_MAX_PAGES
 ): Promise<SyncCommit[]> {
-  const gqlStartedAt = Date.now()
   try {
     const commits: SyncCommit[] = []
     let cursor: string | null = null
@@ -202,8 +178,7 @@ export async function syncCommits(
     }
 
     return commits
-  } catch (err) {
-    logSyncFallback('commits', owner, repo, Date.now() - gqlStartedAt, err)
+  } catch {
     // Fallback to REST listCommits (no N+1 getCommit per commit)
     const commits: SyncCommit[] = []
     let page = 1
@@ -279,11 +254,8 @@ export async function syncPullRequests(
   octokit: Octokit,
   owner: string,
   repo: string,
-  maxPages = DEFAULT_MAX_PAGES,
-  pageSize = GRAPHQL_PR_PAGE_SIZE
+  maxPages = DEFAULT_MAX_PAGES
 ): Promise<SyncPullRequest[]> {
-  const gqlStartedAt = Date.now()
-  const safePageSize = Math.min(100, Math.max(10, pageSize))
   try {
     const prs: SyncPullRequest[] = []
     let cursor: string | null = null
@@ -292,10 +264,10 @@ export async function syncPullRequests(
     while (pages < maxPages) {
       const response: GraphQLPRsResponse = await octokit.graphql(
         `
-        query ($owner: String!, $repo: String!, $cursor: String, $first: Int!) {
+        query ($owner: String!, $repo: String!, $cursor: String) {
           repository(owner: $owner, name: $repo) {
             pullRequests(
-              first: $first
+              first: 100
               after: $cursor
               orderBy: { field: UPDATED_AT, direction: DESC }
             ) {
@@ -332,7 +304,7 @@ export async function syncPullRequests(
           }
         }
         `,
-        { owner, repo, cursor, first: safePageSize }
+        { owner, repo, cursor }
       )
 
       const prConn = response.repository?.pullRequests
@@ -378,20 +350,9 @@ export async function syncPullRequests(
     }
 
     return prs
-  } catch (err) {
-    logSyncFallback('pull_requests', owner, repo, Date.now() - gqlStartedAt, err)
-    // REST fallback: list PRs + hydrate detail & reviews in bounded parallel batches
-    const rawPrs: Array<{
-      id: number
-      number: number
-      title: string
-      state: string
-      merged_at: string | null
-      draft?: boolean
-      user?: { login?: string } | null
-      created_at: string
-      closed_at: string | null
-    }> = []
+  } catch {
+    // REST fallback: list PRs + hydrate detail & reviews for recent PRs
+    const prs: SyncPullRequest[] = []
     let page = 1
 
     while (page <= maxPages) {
@@ -399,79 +360,64 @@ export async function syncPullRequests(
         owner,
         repo,
         state: 'all',
-        per_page: 50,
+        per_page: 100,
         page,
         sort: 'updated',
         direction: 'desc',
       })
 
       if (data.length === 0) break
-      rawPrs.push(...data)
-      if (data.length < 50) break
-      page++
-    }
 
-    const hydrated = new Map<
-      number,
-      { additions: number; deletions: number; changedFiles: number; reviewCount: number }
-    >()
-    const toHydrate = rawPrs.slice(0, REST_PR_HYDRATE_LIMIT)
+      for (const pr of data) {
+        let additions = 0
+        let deletions = 0
+        let changedFiles = 0
+        let reviewCount = 0
 
-    for (let i = 0; i < toHydrate.length; i += REST_PR_HYDRATE_CONCURRENCY) {
-      const batch = toHydrate.slice(i, i + REST_PR_HYDRATE_CONCURRENCY)
-      await Promise.all(
-        batch.map(async (pr) => {
+        if (prs.length < 30) {
           try {
             const [detailRes, reviewsRes] = await Promise.all([
               octokit.pulls.get({ owner, repo, pull_number: pr.number }),
-              octokit.pulls.listReviews({
-                owner,
-                repo,
-                pull_number: pr.number,
-                per_page: 20,
-              }),
+              octokit.pulls.listReviews({ owner, repo, pull_number: pr.number, per_page: 20 }),
             ])
+            additions = detailRes.data.additions ?? 0
+            deletions = detailRes.data.deletions ?? 0
+            changedFiles = detailRes.data.changed_files ?? 0
             const formalReviews = reviewsRes.data.filter(
               (r) =>
                 r.state === 'APPROVED' ||
                 r.state === 'CHANGES_REQUESTED' ||
                 r.state === 'COMMENTED'
             ).length
-            hydrated.set(pr.number, {
-              additions: detailRes.data.additions ?? 0,
-              deletions: detailRes.data.deletions ?? 0,
-              changedFiles: detailRes.data.changed_files ?? 0,
-              reviewCount: Math.max(
-                formalReviews,
-                detailRes.data.review_comments ?? 0
-              ),
-            })
+            reviewCount = Math.max(formalReviews, detailRes.data.review_comments ?? 0)
           } catch {
             // continue with zeros if rate-limited
           }
+        }
+
+        prs.push({
+          github_id: pr.id,
+          number: pr.number,
+          title: pr.title,
+          state: pr.state === 'open' ? 'open' : 'closed',
+          merged: pr.merged_at !== null,
+          draft: pr.draft ?? false,
+          author_github_login: pr.user?.login ?? null,
+          additions,
+          deletions,
+          changed_files: changedFiles,
+          review_comments: reviewCount,
+          opened_at: pr.created_at,
+          merged_at: pr.merged_at ?? null,
+          closed_at: pr.closed_at ?? null,
         })
-      )
+      }
+
+      if (data.length < 100) break
+      page++
     }
 
-    return rawPrs.map((pr) => {
-      const h = hydrated.get(pr.number)
-      return {
-        github_id: pr.id,
-        number: pr.number,
-        title: pr.title,
-        state: pr.state === 'open' ? 'open' : 'closed',
-        merged: pr.merged_at !== null,
-        draft: pr.draft ?? false,
-        author_github_login: pr.user?.login ?? null,
-        additions: h?.additions ?? 0,
-        deletions: h?.deletions ?? 0,
-        changed_files: h?.changedFiles ?? 0,
-        review_comments: h?.reviewCount ?? 0,
-        opened_at: pr.created_at,
-        merged_at: pr.merged_at ?? null,
-        closed_at: pr.closed_at ?? null,
-      }
-    })
+    return prs
   }
 }
 
