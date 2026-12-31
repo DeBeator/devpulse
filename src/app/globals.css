@@ -167,6 +167,8 @@
   }
   body {
     @apply bg-background text-foreground;
+    line-height: 1.6;
+    text-rendering: optimizeLegibility;
   }
 
   /* Tactile editorial micro-interactions for every button & interactive control */

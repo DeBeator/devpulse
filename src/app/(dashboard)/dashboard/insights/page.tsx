@@ -60,7 +60,7 @@ export default async function GlobalInsightsPage() {
   const ordered = [...critical, ...warnings, ...info, ...good]
 
   return (
-    <div className="space-y-8">
+    <div className="space-y-10 sm:space-y-12">
       <PageHeader
         marker="Maintenance signals"
         title="Insights"

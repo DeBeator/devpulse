@@ -31,7 +31,7 @@ export function PageHeader({
       initial={{ opacity: 0, y: 10 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.36, ease: APP_EASE }}
-      className="relative paper-grain border border-border bg-card/80 px-5 py-6 sm:px-6 sm:py-7 space-y-5 overflow-hidden"
+      className="relative paper-grain border border-border bg-card/80 px-6 py-7 sm:px-8 sm:py-9 space-y-6 overflow-hidden"
     >
       <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-5">
         <div className="min-w-0 space-y-2">
@@ -44,7 +44,7 @@ export function PageHeader({
             {badge}
           </div>
           {description && (
-            <p className="text-sm text-muted-foreground max-w-2xl leading-relaxed">
+            <p className="text-sm sm:text-[15px] text-muted-foreground max-w-2xl leading-relaxed">
               {description}
             </p>
           )}

@@ -164,7 +164,7 @@ export default function RepositoriesPage() {
   }
 
   return (
-    <div className="space-y-8">
+    <div className="space-y-10 sm:space-y-12">
       <PageHeader
         marker="GitHub App"
         title="Repositories"

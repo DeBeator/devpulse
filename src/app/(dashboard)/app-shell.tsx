@@ -508,7 +508,7 @@ export default function AppShell({
 
           <main
             id="main-scroll"
-            className="relative flex-1 overflow-y-auto px-4 py-6 sm:px-6 lg:px-8"
+            className="relative flex-1 overflow-y-auto px-5 py-8 sm:px-8 sm:py-10 lg:px-12 lg:py-12"
           >
             <ScrollToTop />
             <motion.div

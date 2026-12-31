@@ -291,7 +291,7 @@ export default function ProfilePage() {
   const emailConfigured = account?.digest.email_configured !== false
 
   return (
-    <div className="space-y-6 max-w-5xl">
+    <div className="space-y-8 sm:space-y-10 max-w-5xl">
       {/* 1. Person-first Profile Header (no separate title card) */}
       <section
         aria-label="Profile header"
