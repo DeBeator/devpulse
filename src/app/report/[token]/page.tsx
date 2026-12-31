@@ -8,6 +8,7 @@ import {
   verifyUserIdCollaboratorPermission,
 } from '@/lib/github/repo-access'
 import ClientReportView from '@/components/client-report-view'
+import { DevPulseLogoMark } from '@/components/landing/hero-illustrations'
 import type { ClientReportData } from '@/lib/demo/sample-data'
 import { getSafeLogoDataUrl } from '@/lib/branding/logo'
 import { buildSingleRepoReportOpenItems } from '@/lib/reports/single-repo-report'
@@ -213,9 +214,14 @@ export default async function PublicClientReportPage({ params }: ReportPageProps
   return (
     <main className="min-h-screen bg-background text-foreground py-12 px-6">
       <div className="max-w-4xl mx-auto space-y-6">
-        <div className="flex items-baseline justify-between">
-          <span className="text-sm font-semibold">DevPulse</span>
-          <span className="text-xs text-muted-foreground">
+        <div className="flex items-center justify-between gap-4 border-b border-border pb-4">
+          <div className="inline-flex items-center gap-2 text-foreground">
+            <DevPulseLogoMark className="h-4 w-4" />
+            <span className="font-serif text-xl font-medium tracking-tight">
+              DevPulse
+            </span>
+          </div>
+          <span className="text-[11px] font-mono text-muted-foreground">
             Private client report (noindex)
           </span>
         </div>
