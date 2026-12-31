@@ -1,8 +1,11 @@
+import { randomUUID } from 'crypto'
 import { createClient } from '@/lib/supabase/server'
 import { createServiceClient } from '@/lib/supabase/service'
 import { isGitHubAppConfigured } from '@/lib/github/app'
-import { enqueueJob } from '@/lib/jobs/queue'
-import { NextRequest, NextResponse } from 'next/server'
+import { enqueueJob, processJobBatch } from '@/lib/jobs/queue'
+import { after, NextRequest, NextResponse } from 'next/server'
+
+export const maxDuration = 60
 
 export async function POST(
   request: NextRequest,
@@ -51,6 +54,18 @@ export async function POST(
 
     const serviceClient = createServiceClient()
     const job = await enqueueJob(serviceClient, repository.id, 'scan')
+
+    after(async () => {
+      try {
+        await processJobBatch(
+          createServiceClient(),
+          `after-scan-${randomUUID().slice(0, 8)}`,
+          { maxSteps: 2, maxDurationMs: 45_000 }
+        )
+      } catch (err) {
+        console.error('Background scan after() failed:', err)
+      }
+    })
 
     return NextResponse.json(
       {
