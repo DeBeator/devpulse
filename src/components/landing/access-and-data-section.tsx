@@ -83,10 +83,10 @@ export default function AccessAndDataSection() {
             <p className="text-xs text-[#6B574C] dark:text-[#B5A497] pt-3 border-t border-[#2C1E18]/10 dark:border-[#F5ECE2]/10">
               Delete your entire account from{' '}
               <Link
-                href="/dashboard/settings"
+                href="/dashboard/profile"
                 className="underline text-[#2C1E18] dark:text-[#F5ECE2]"
               >
-                Settings
+                Profile
               </Link>
               , or review{' '}
               <Link

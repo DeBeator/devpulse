@@ -8,7 +8,7 @@ import {
   BarChart2,
   Shield,
   Lightbulb,
-  Settings,
+  User,
   GitBranch,
 } from 'lucide-react'
 
@@ -19,7 +19,7 @@ export const NAV_ITEMS = [
   { label: 'Analytics', href: '/dashboard/analytics', icon: BarChart2 },
   { label: 'Security', href: '/dashboard/security', icon: Shield },
   { label: 'Insights', href: '/dashboard/insights', icon: Lightbulb },
-  { label: 'Settings', href: '/dashboard/settings', icon: Settings },
+  { label: 'Profile', href: '/dashboard/profile', icon: User },
 ]
 
 export default function DashboardNav({ onNavigate }: { onNavigate?: () => void }) {
